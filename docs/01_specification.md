@@ -2,7 +2,7 @@
 
 **Date :** 2026-07-29
 **Projet :** Mémoire Master 2 — Évaluation comparative de modèles économétriques et de machine learning pour la prévision du crédit bancaire dans la zone UEMOA
-**Statut :** Spécification validée, prête pour planification
+**Statut :** validée et mise en œuvre
 
 ---
 
