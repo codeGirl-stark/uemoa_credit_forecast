@@ -129,12 +129,13 @@ BEAC_TAUX_DIRECTEUR = {
 # ── Utilitaires reseau ────────────────────────────────────────────────────────
 
 
-def _get_json(url: str, params: dict | None = None, retries: int = 4, delai: float = 3.0):
+def _get_json(url: str, params: dict | None = None, retries: int = 4,
+              delai: float = 3.0, timeout: int = 90):
     """Requete HTTP avec reprise. L'API World Bank expire regulierement
     sur les requetes multi-pays : la reprise n'est pas optionnelle."""
     for essai in range(1, retries + 1):
         try:
-            r = requests.get(url, params=params, timeout=90)
+            r = requests.get(url, params=params, timeout=timeout)
             r.raise_for_status()
             return r.json()
         except (requests.RequestException, ValueError) as exc:
@@ -150,12 +151,31 @@ def _completude(df: pd.DataFrame, col: str) -> str:
     return f"[{tag}] {col}: {pct:.1f}% ({n}/{len(df)})"
 
 
+def _cache(nom_fichier: str) -> pd.DataFrame | None:
+    """Relit une collecte deja effectuee.
+
+    Les API World Bank et FMI sont lentes et sujettes aux delais d'attente.
+    Reprendre la collecte ne doit pas retelecharger ce qui est deja sur disque.
+    Supprimer le fichier force une nouvelle collecte.
+    """
+    chemin = RAW / nom_fichier
+    if chemin.exists():
+        df = pd.read_csv(chemin)
+        logger.info("  cache : %s (%d lignes) — suppression du fichier pour recollecter",
+                    nom_fichier, len(df))
+        return df
+    return None
+
+
 # ── 1. World Bank WDI ─────────────────────────────────────────────────────────
 
 
 def collect_wb() -> pd.DataFrame:
     logger.info("=== World Bank WDI : %d indicateurs, %d pays ===",
                 len(WB_INDICATEURS), len(PAYS))
+    en_cache = _cache("wb_panel_africain.csv")
+    if en_cache is not None:
+        return en_cache
     liste_pays = ";".join(PAYS)
     frames = []
     for code, nom in WB_INDICATEURS.items():
@@ -194,6 +214,9 @@ def collect_wb() -> pd.DataFrame:
 
 def collect_imf() -> pd.DataFrame:
     logger.info("=== FMI DataMapper : %d indicateurs ===", len(IMF_INDICATEURS))
+    en_cache = _cache("imf_panel_africain.csv")
+    if en_cache is not None:
+        return en_cache
     liste_pays = "/".join(PAYS)
     frames = []
     for code, nom in IMF_INDICATEURS.items():
@@ -237,40 +260,105 @@ def collect_imf() -> pd.DataFrame:
 # ── 3. World Bank WGI ─────────────────────────────────────────────────────────
 
 
+WGI_PHASE2 = (
+    BASE_DIR.parent / "uemoa_credit_forecast" / "data" / "raw" / "wgi" / "wgi_uemoa_annual.csv"
+)
+
+
+def _wgi_repli_phase2() -> pd.DataFrame:
+    """Repli lorsque l'endpoint WGI de la Banque mondiale ne repond pas.
+
+    Reutilise la collecte de la phase 2, qui couvre les 8 pays UEMOA sur
+    2000-2024. Les 13 pays comparateurs restent alors sans indicateurs de
+    gouvernance, et les annees 1990-1999 aussi.
+
+    LIMITE A ENONCER DANS LE MEMOIRE : dans ce cas de figure, les
+    specifications mobilisant les WGI portent sur l'UEMOA et sur 2000-2024
+    seulement. Relancer la collecte quand l'API redevient disponible ;
+    supprimer data/raw/phase3/wgi_panel_africain.csv pour forcer une
+    nouvelle tentative.
+    """
+    if not WGI_PHASE2.exists():
+        logger.error("Repli WGI impossible : %s introuvable", WGI_PHASE2)
+        return pd.DataFrame(columns=["iso3", "annee"])
+    df = pd.read_csv(WGI_PHASE2)
+    logger.warning(
+        "REPLI WGI : reutilisation de la phase 2 (%d lignes, %d pays, %d-%d). "
+        "Les pays comparateurs n'ont pas d'indicateurs de gouvernance.",
+        len(df), df["iso3"].nunique(), int(df["annee"].min()), int(df["annee"].max()),
+    )
+    df.to_csv(RAW / "wgi_panel_africain.csv", index=False)
+    return df
+
+
 def collect_wgi() -> pd.DataFrame:
     """Gouvernance. Aucune donnee avant 1996 : ces annees restent manquantes,
-    et ne doivent jamais etre imputees."""
-    logger.info("=== WGI : %d indicateurs, a partir de %d ===",
+    et ne doivent jamais etre imputees.
+
+    La collecte se fait pays par pays. L'endpoint source=3 depasse
+    systematiquement le delai d'attente sur une requete groupant les 21 pays,
+    alors qu'il repond normalement sur des requetes unitaires.
+    """
+    logger.info("=== WGI : %d indicateurs, a partir de %d (requetes par pays) ===",
                 len(WGI_INDICATEURS), WGI_PREMIERE_ANNEE)
-    liste_pays = ";".join(PAYS)
+    en_cache = _cache("wgi_panel_africain.csv")
+    if en_cache is not None:
+        return en_cache
+
+    # Sondage rapide : inutile d'enchainer 105 requetes avec reprise si
+    # l'endpoint source=3 est indisponible. Constate le 2026-07-29.
+    sonde = _get_json(
+        "https://api.worldbank.org/v2/country/BEN/indicator/GOV_WGI_CC.EST",
+        {"format": "json", "date": "2020:2022", "per_page": 10, "source": 3},
+        retries=1,
+        delai=0,
+        timeout=25,
+    )
+    if not sonde or len(sonde) < 2 or not sonde[1]:
+        logger.warning("  endpoint WGI (source=3) injoignable — passage au repli")
+        return _wgi_repli_phase2()
+
     frames = []
     for code, nom in WGI_INDICATEURS.items():
         logger.info("  -> %s (%s)", code, nom)
-        data = _get_json(
-            f"https://api.worldbank.org/v2/country/{liste_pays}/indicator/{code}",
-            {
-                "format": "json",
-                "date": f"{WGI_PREMIERE_ANNEE}:{ANNEE_FIN}",
-                "per_page": 4000,
-                "source": 3,
-            },
-        )
-        if not data or len(data) < 2 or not data[1]:
-            logger.warning("     aucune donnee pour %s", code)
-            continue
-        lignes = [
-            {"iso3": o["countryiso3code"], "annee": int(o["date"]), nom: float(o["value"])}
-            for o in data[1]
-            if o.get("value") is not None and o.get("countryiso3code")
-        ]
+        lignes = []
+        echecs = []
+        for iso3 in PAYS:
+            data = _get_json(
+                f"https://api.worldbank.org/v2/country/{iso3}/indicator/{code}",
+                {
+                    "format": "json",
+                    "date": f"{WGI_PREMIERE_ANNEE}:{ANNEE_FIN}",
+                    "per_page": 200,
+                    "source": 3,
+                },
+                retries=3,
+                delai=2.0,
+            )
+            if not data or len(data) < 2 or not data[1]:
+                echecs.append(iso3)
+                continue
+            lignes.extend(
+                {"iso3": iso3, "annee": int(o["date"]), nom: float(o["value"])}
+                for o in data[1]
+                if o.get("value") is not None
+            )
+            time.sleep(0.2)
+        if echecs:
+            logger.warning("     pays sans donnees : %s", ", ".join(echecs))
         if lignes:
             frames.append(
                 pd.DataFrame(lignes)
                 .drop_duplicates(subset=["iso3", "annee"])
                 .set_index(["iso3", "annee"])
             )
-            logger.info("     %d observations", len(lignes))
-        time.sleep(0.5)
+            logger.info("     %d observations sur %d pays",
+                        len(lignes), len(PAYS) - len(echecs))
+        else:
+            logger.warning("     aucune donnee pour %s", code)
+
+    if not frames:
+        return _wgi_repli_phase2()
 
     if not frames:
         logger.warning("aucun indicateur WGI collecte")
