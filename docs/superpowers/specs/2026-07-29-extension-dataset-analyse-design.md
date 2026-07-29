@@ -16,7 +16,7 @@ Le diagnostic fait apparaître deux blocages distincts, qui appellent deux répo
 
 **Blocage machine learning — la dimension individuelle.** Random Forest et XGBoost sont entraînés sur 152 observations. Le sur-apprentissage est visible (XGBoost : train R²=0,999 contre test R²=0,915) et les valeurs SHAP sont dominées par `credit_L1`, ce qui indique que les arbres n'apprennent essentiellement que la persistance. Allonger la période de dix ans ne suffit pas : il faut davantage d'unités transversales.
 
-**Défaut méthodologique identifié.** Le modèle Panel FE inclut `credit_L1` parmi les régresseurs. Un estimateur à effets fixes avec variable dépendante retardée est affecté du biais de Nickell : le coefficient de persistance est biaisé vers le bas, d'autant plus que T est court. Le passage à T=35 atténue ce biais sans l'éliminer. La réponse standard est l'estimateur GMM en système (Blundell-Bond).
+**Défaut méthodologique identifié.** Le modèle Panel FE inclut `credit_L1` parmi les régresseurs. Un estimateur à effets fixes avec variable dépendante retardée est affecté du biais de Nickell : le coefficient de persistance est biaisé vers le bas, d'autant plus que T est court. Le passage à T=35 atténue ce biais sans l'éliminer. La réponse standard dans la littérature est le GMM sur panel dynamique ; l'estimateur effectivement retenu, et les raisons de ce choix, sont exposés en section 5.
 
 **Manques du protocole actuel.** Aucun modèle naïf de référence, une seule découpe train/test, aucun test de significativité des écarts de performance.
 
@@ -85,9 +85,22 @@ Panel B, variable cible sur 1990-2024 : 35/35 années pour CPV, GHA, GIN, SLE ; 
 
 ### Variables nouvelles
 
-- Crédit intérieur total rapporté au PIB
-- Taux débiteur bancaire — variable de taux commune aux 21 pays
-- Taux d'intérêt réel
+Disponibilité vérifiée sur les 21 pays du panel B, 1990-2024 (735 cellules) :
+
+| Variable | Code World Bank | Couverture | Retenue |
+|---|---|---|---|
+| Crédit au secteur privé, toutes sources | `FS.AST.PRVT.GD.ZS` | 96% | Oui |
+| Formation brute de capital fixe / PIB | `NE.GDI.FTOT.ZS` | 84% | Oui |
+| Consommation des ménages / PIB | `NE.CON.PRVT.ZS` | 83% | Oui |
+| Épargne brute / PIB | `NY.GNS.ICTR.ZS` | 67% | Non — sous le seuil |
+| Taux débiteur bancaire | `FR.INR.LEND` | 36% | Non — voir ci-dessous |
+| Taux d'intérêt réel | `FR.INR.RINR` | 36% | Non — voir ci-dessous |
+| Crédit intérieur, secteur financier | `FS.AST.DOMS.GD.ZS` | 2% | Non — série interrompue |
+
+L'écart entre `FS.AST.PRVT.GD.ZS` (toutes sources) et la variable cible `FD.AST.PRVT.GD.ZS` (banques uniquement) mesure le crédit non bancaire. Cet écart est conservé comme variable dérivée.
+
+Variables construites :
+
 - `regime_change` : catégorielle à trois modalités (UEMOA, CEMAC, flottant)
 - `post_deval_1994` : indicatrice valant 1 à partir de 1994 pour les pays de la zone franc
 - `covid` : indicatrice 2020-2021
@@ -97,7 +110,7 @@ Panel B, variable cible sur 1990-2024 : 35/35 années pour CPV, GHA, GIN, SLE ; 
 
 **Indicateurs de gouvernance WGI.** Ils n'existent qu'à partir de 1996, et sont biennaux jusqu'en 2002. Ils sont conservés comme bloc de variables optionnel, mobilisé uniquement dans les spécifications restreintes à 1996-2024. Ils ne sont jamais imputés sur 1990-1995 : une imputation portant sur six années de gouvernance ne serait pas défendable.
 
-**Taux directeur hors UEMOA.** Le taux directeur BCEAO n'a pas d'équivalent directement comparable pour les pays à change flottant. Le taux directeur de zone est conservé pour l'UEMOA et la CEMAC ; le taux débiteur bancaire sert de variable de taux commune aux 21 pays.
+**Absence de variable de taux commune au panel B.** La vérification du 2026-07-29 invalide l'hypothèse initiale : le taux débiteur bancaire n'est disponible qu'à 36% sur les 21 pays, ce qui interdit son usage comme régresseur de cœur. Conséquence retenue : le taux directeur BCEAO reste dans la spécification du panel A, où il est complet à 100% ; le panel B ne comporte pas de variable de taux, et le canal monétaire y est capté par l'inflation et par la variable catégorielle `regime_change`. Cette limite est à énoncer explicitement dans le mémoire plutôt que masquée par une imputation sur 64% de valeurs manquantes.
 
 **Guinée-Bissau avant 1997.** Le pays est conservé dans le panel sur toute la période, avec l'indicatrice `membre_uemoa` correctement renseignée, plutôt que tronqué.
 
@@ -139,11 +152,17 @@ Les notebooks appellent ces fonctions et ne contiennent que de l'exploration, de
 | 2 | ARIMA | A (Bénin) | Référence série temporelle univariée |
 | 3 | ARDL | A (Bénin) | T=35, test aux bornes, indicatrice 1994 |
 | 4 | Panel à effets fixes | A | Modèle existant, période prolongée |
-| 5 | GMM en système (Blundell-Bond) | A et B | Correction du biais de Nickell |
+| 5 | Anderson-Hsiao IV sur-identifié | A et B | Correction du biais de Nickell |
 | 6 | Elastic Net | B | Référence linéaire régularisée |
 | 7 | Random Forest | B | Ré-entraîné sur échantillon élargi |
 | 8 | XGBoost | B | Ré-entraîné sur échantillon élargi |
 | 9 | LightGBM | B | Troisième famille d'arbres |
+
+**Substitution du modèle 5, décidée après vérification technique.** Le GMM en système prévu initialement reposait sur la bibliothèque `pydynpd`. Sa version 0.2.2, la plus récente publiée, est incompatible avec NumPy 2.x en deux endroits distincts : `np.in1d` a été supprimé de NumPy 2.0, et la conversion `float()` d'un tableau non scalaire lève désormais une exception dans le calcul du test de Hansen. Aucune version corrigée n'existe. Rétrograder NumPy casserait Pandas 3.0.
+
+L'estimateur retenu à la place est celui d'**Anderson-Hsiao** (1981) : équation en différences premières, la variable dépendante retardée étant instrumentée par ses niveaux décalés de deux et trois périodes. Il corrige le biais de Nickell par la même logique que le GMM en différences, dont il est le prédécesseur direct, il est citable dans la littérature, et sa sur-identification autorise un test de Sargan sur la validité des instruments. Il s'implémente en une vingtaine de lignes avec `linearmodels.IV2SLS`, déjà installé.
+
+Validation effectuée sur un processus simulé de paramètres connus (ρ=0,6, β=0,5) : l'estimateur restitue ρ=0,596 et β=0,513.
 
 L'inclusion du modèle 1 est une exigence, non un complément. Les valeurs SHAP actuelles montrent que `credit_L1` domine largement toutes les autres variables, ce qui rend plausible qu'une marche aléatoire égale ou dépasse les quatre modèles existants. Tant que ce test n'est pas effectué, aucune comparaison de performance n'est concluante. Ce résultat doit être publié quel qu'il soit.
 
@@ -201,7 +220,7 @@ Enfin, les données réelles sont disponibles et gratuites, comme la section 3 l
 |---|---|
 | `01_exploration.ipynb` | Étendu aux deux panels |
 | `02_tests_statistiques.ipynb` | Ajout des tests IPS, CIPS, CD de Pesaran, Chow 1994 |
-| `03_modeles_econometriques.ipynb` | ARDL à T=35, Panel FE, ajout GMM système, ARIMA, marche aléatoire |
+| `03_modeles_econometriques.ipynb` | ARDL à T=35, Panel FE, ajout Anderson-Hsiao IV, ARIMA, marche aléatoire |
 | `04_ml_models.ipynb` | Ajout LightGBM et Elastic Net, entraînement sur panel B |
 | `05_comparaison_finale.ipynb` | Origine glissante, Diebold-Mariano, bootstrap, tableau à neuf modèles |
 | `06_dashboard.ipynb` | Figures régénérées, ajout de la décomposition par régime de change |
@@ -217,7 +236,8 @@ Enfin, les données réelles sont disponibles et gratuites, comme la section 3 l
 
 | Risque | Traitement |
 |---|---|
-| `pydynpd` (GMM système) indisponible ou non installable | Repli sur un estimateur à effets fixes corrigé du biais (Kiviet), documenté comme tel. Le modèle 5 change de méthode, il ne disparaît pas. |
+| ~~`pydynpd` (GMM système) indisponible~~ — **risque réalisé le 2026-07-29** | Incompatibilité NumPy 2.x confirmée, sans version corrigée. Repli acté sur Anderson-Hsiao IV, testé et fonctionnel. Voir section 5. |
+| Le biais de Nickell s'avère négligeable à T=35 | Résultat à publier. Le biais est d'ordre 1/T : à T=35 il peut être faible. La simulation de Monte-Carlo le quantifie ; si l'écart entre effets fixes et Anderson-Hsiao n'est pas significatif, la conclusion est que l'estimateur à effets fixes est acceptable sur cette période, ce qui valide rétrospectivement le modèle existant. |
 | Instabilité de l'API World Bank sur les requêtes multi-pays | Collecte indicateur par indicateur avec reprise sur échec et mise en cache locale des réponses brutes. Comportement déjà observé lors des vérifications. |
 | Le panel B introduit une hétérogénéité qui dégrade les performances ML sur l'UEMOA | Résultat en soi, à publier. Repli possible : entraînement sur B avec pondération, ou restriction aux pays de la zone franc (14 pays au lieu de 21). |
 | La marche aléatoire bat les modèles élaborés | Résultat à publier tel quel. C'est un résultat de recherche valide et fréquent en prévision macroéconomique, pas un échec du travail. |
