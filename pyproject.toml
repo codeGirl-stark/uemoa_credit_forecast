@@ -52,6 +52,10 @@ max-complexity = 12
 # N802 : les noms de tests reprennent la notation econometrique usuelle, ou T
 # designe la longueur du panel.
 "tests/*" = ["D100", "D101", "D102", "D103", "D107", "E402", "N802"]
+# Collecteurs des phases 1 et 2 : conserves en l'etat comme trace
+# historique de la demarche, ils ne sont plus modifies.
+"collects/download_data.py" = ["D", "E", "F", "N", "B", "I", "UP", "C90"]
+"collects/collect_phase2.py" = ["D", "E", "F", "N", "B", "I", "UP", "C90"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
