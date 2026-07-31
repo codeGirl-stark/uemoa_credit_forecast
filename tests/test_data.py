@@ -2,8 +2,13 @@ import pandas as pd
 import pytest
 
 from src.data import (
-    UEMOA, CEMAC, FLOTTANT, PANEL_ETENDU,
-    add_lags, split_temporal, regime_de_change,
+    CEMAC,
+    FLOTTANT,
+    PANEL_ETENDU,
+    UEMOA,
+    add_lags,
+    regime_de_change,
+    split_temporal,
 )
 
 

@@ -1,10 +1,25 @@
 """Protocole d'evaluation : metriques, origine glissante, tests de significativite."""
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy import stats
 
-# ── Metriques ─────────────────────────────────────────────────────────────────
+from src.config import (
+    BOOTSTRAP_ALPHA,
+    BOOTSTRAP_N_REECHANTILLONS,
+    BOOTSTRAP_TAILLE_BLOC,
+    CIBLE,
+    HORIZON_PREVISION,
+    ORIGINE_FINALE,
+    ORIGINE_INITIALE,
+    RANDOM_STATE,
+)
+
+logger = logging.getLogger(__name__)
+
+# Metriques
 
 
 def _paire_valide(y_true, y_pred) -> tuple[np.ndarray, np.ndarray]:
@@ -20,16 +35,46 @@ def _paire_valide(y_true, y_pred) -> tuple[np.ndarray, np.ndarray]:
 
 
 def rmse(y_true, y_pred) -> float:
+    """Racine de l'erreur quadratique moyenne.
+
+    Args:
+        y_true: Valeurs observees.
+        y_pred: Valeurs predites, de meme dimension.
+
+    Returns:
+        La racine de la moyenne des carres des ecarts.
+    """
     y_true, y_pred = _paire_valide(y_true, y_pred)
     return float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
 
 
 def mae(y_true, y_pred) -> float:
+    """Erreur absolue moyenne.
+
+    Moins sensible aux valeurs extremes que le RMSE.
+
+    Args:
+        y_true: Valeurs observees.
+        y_pred: Valeurs predites, de meme dimension.
+
+    Returns:
+        La moyenne des ecarts en valeur absolue.
+    """
     y_true, y_pred = _paire_valide(y_true, y_pred)
     return float(np.mean(np.abs(y_true - y_pred)))
 
 
 def r2(y_true, y_pred) -> float:
+    """Coefficient de determination.
+
+    Args:
+        y_true: Valeurs observees.
+        y_pred: Valeurs predites, de meme dimension.
+
+    Returns:
+        La part de variance expliquee, negative si le modele fait moins bien
+        que la moyenne de l'echantillon. Retourne NaN si la cible est constante.
+    """
     y_true, y_pred = _paire_valide(y_true, y_pred)
     sce = np.sum((y_true - y_pred) ** 2)
     sct = np.sum((y_true - np.mean(y_true)) ** 2)
@@ -73,6 +118,16 @@ def mase(y_true, y_pred, y_train) -> float:
 
 
 def toutes_metriques(y_true, y_pred, y_train) -> dict[str, float]:
+    """Calcule les cinq metriques du protocole d'evaluation.
+
+    Args:
+        y_true: Valeurs observees sur l'echantillon de test.
+        y_pred: Valeurs predites, de meme dimension.
+        y_train: Serie d'apprentissage, servant d'echelle a la MASE.
+
+    Returns:
+        Dictionnaire indexe par RMSE, MAE, R2, MAPE et MASE.
+    """
     return {
         "RMSE": rmse(y_true, y_pred),
         "MAE": mae(y_true, y_pred),
@@ -82,14 +137,12 @@ def toutes_metriques(y_true, y_pred, y_train) -> dict[str, float]:
     }
 
 
-# ── Protocole a origine glissante ─────────────────────────────────────────────
-
-ORIGINE_INITIALE = 2010
-HORIZON = 1
+# Protocole a origine glissante
+HORIZON = HORIZON_PREVISION
 
 
 def origines_glissantes(
-    premiere_origine: int = ORIGINE_INITIALE, derniere_origine: int = 2024
+    premiere_origine: int = ORIGINE_INITIALE, derniere_origine: int = ORIGINE_FINALE
 ):
     """Genere les couples (derniere annee d'apprentissage, annee predite).
 
@@ -98,9 +151,7 @@ def origines_glissantes(
     l'echantillon d'apprentissage, ce qui exclut toute fuite d'information.
     """
     if derniere_origine < premiere_origine:
-        raise ValueError(
-            f"intervalle vide : {premiere_origine} > {derniere_origine}"
-        )
+        raise ValueError(f"intervalle vide : {premiere_origine} > {derniere_origine}")
     for annee_test in range(premiere_origine, derniere_origine + 1):
         yield (annee_test - HORIZON, annee_test)
 
@@ -108,9 +159,9 @@ def origines_glissantes(
 def evaluer_en_origine_glissante(
     modele,
     df: pd.DataFrame,
-    cible: str = "credit_prive_pib",
+    cible: str = CIBLE,
     premiere_origine: int = ORIGINE_INITIALE,
-    derniere_origine: int = 2024,
+    derniere_origine: int = ORIGINE_FINALE,
 ) -> pd.DataFrame:
     """Reestime le modele a chaque origine et collecte les previsions.
 
@@ -126,8 +177,8 @@ def evaluer_en_origine_glissante(
         try:
             ajuste = modele.fit(train)
             prevu = ajuste.predict(test)
-        except Exception as exc:  # noqa: BLE001 - on trace et on poursuit
-            print(f"  [{modele.name}] origine {annee_test} echouee : {exc}")
+        except Exception:  # noqa: BLE001 - on journalise et on poursuit
+            logger.exception("%s: forecast origin %d failed", modele.name, annee_test)
             continue
         lignes.append(
             pd.DataFrame(
@@ -145,7 +196,7 @@ def evaluer_en_origine_glissante(
     return pd.concat(lignes, ignore_index=True)
 
 
-# ── Test de Diebold-Mariano ───────────────────────────────────────────────────
+# Test de Diebold-Mariano
 
 
 def diebold_mariano(e1, e2, h: int = 1, perte: str = "quadratique") -> tuple[float, float]:
@@ -198,17 +249,17 @@ def diebold_mariano(e1, e2, h: int = 1, perte: str = "quadratique") -> tuple[flo
     return (float(stat), p)
 
 
-# ── Bootstrap par blocs ───────────────────────────────────────────────────────
+# Bootstrap par blocs
 
 
 def bootstrap_blocs_ic(
     y_true,
     y_pred,
     statistique,
-    taille_bloc: int = 5,
-    n_boot: int = 1000,
-    alpha: float = 0.05,
-    seed: int = 42,
+    taille_bloc: int = BOOTSTRAP_TAILLE_BLOC,
+    n_boot: int = BOOTSTRAP_N_REECHANTILLONS,
+    alpha: float = BOOTSTRAP_ALPHA,
+    seed: int = RANDOM_STATE,
 ) -> tuple[float, float]:
     """Intervalle de confiance par bootstrap par blocs mobiles.
 

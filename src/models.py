@@ -10,8 +10,24 @@ from abc import ABC, abstractmethod
 import numpy as np
 import pandas as pd
 
-CIBLE = "credit_prive_pib"
-RANDOM_STATE = 42
+from src.config import (
+    ARDL_LAGS,
+    ARDL_ORDER,
+    CIBLE,
+    EXOG_ARDL_DEFAUT,
+    EXOG_PANEL_DEFAUT,
+    FEATURES_DEFAUT,
+    MIN_OBS_ARDL,
+    MIN_OBS_ARIMA,
+    MIN_OBS_FEATURES,
+    MIN_OBS_PANEL,
+    ORDRES_ARIMA,
+    PARAMS_ELASTIC_NET,
+    PARAMS_LIGHTGBM,
+    PARAMS_RANDOM_FOREST,
+    PARAMS_XGBOOST,
+    PAYS_CIBLE_DEFAUT,
+)
 
 
 class ModeleBase(ABC):
@@ -20,6 +36,7 @@ class ModeleBase(ABC):
     name: str = "base"
 
     def __init__(self) -> None:
+        """Initialise le modele a l'etat non ajuste."""
         self._ajuste = False
 
     @abstractmethod
@@ -45,41 +62,38 @@ class MarcheAleatoire(ModeleBase):
     name = "Marche aleatoire"
 
     def fit(self, train: pd.DataFrame) -> "MarcheAleatoire":
-        derniers = (
-            train.sort_values("annee")
-            .groupby("iso3", observed=True)[CIBLE]
-            .last()
-        )
+        """Memorise la derniere valeur observee de chaque pays.
+
+        Args:
+            train: Panel d'apprentissage, colonnes iso3, annee et cible.
+
+        Returns:
+            L'instance ajustee.
+        """
+        derniers = train.sort_values("annee").groupby("iso3", observed=True)[CIBLE].last()
         self._derniere_valeur = derniers.to_dict()
         self._moyenne_globale = float(train[CIBLE].mean())
         self._ajuste = True
         return self
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
+        """Reconduit la derniere valeur observee de chaque pays.
+
+        Args:
+            test: Lignes a predire, colonne iso3 requise.
+
+        Returns:
+            Une prevision par ligne, dans l'ordre d'entree. Les pays absents de
+            l'apprentissage recoivent la moyenne globale.
+        """
         self._verifier_ajuste()
         return np.array(
-            [
-                self._derniere_valeur.get(iso3, self._moyenne_globale)
-                for iso3 in test["iso3"]
-            ],
+            [self._derniere_valeur.get(iso3, self._moyenne_globale) for iso3 in test["iso3"]],
             dtype=float,
         )
 
 
-# ── Modeles a matrice de variables explicatives ───────────────────────────────
-
-FEATURES_DEFAUT = [
-    "credit_prive_pib_L1",
-    "pib_croissance",
-    "inflation_ipc",
-    "masse_monetaire_m2_pib",
-    "ouverture_commerciale",
-    "ide_pib",
-    "urbanisation",
-    "fbcf_pib",
-    "conso_menages_pib",
-    "annee",
-]
+# Modeles a matrice de variables explicatives
 
 
 class ModeleFeatures(ModeleBase):
@@ -89,6 +103,12 @@ class ModeleFeatures(ModeleBase):
     """
 
     def __init__(self, features: list[str] | None = None) -> None:
+        """Fixe la liste des variables explicatives.
+
+        Args:
+            features: Colonnes a utiliser. Les variables par defaut du projet
+                sont retenues si l'argument est omis.
+        """
         super().__init__()
         self.features = list(features) if features is not None else list(FEATURES_DEFAUT)
 
@@ -103,10 +123,18 @@ class ModeleFeatures(ModeleBase):
         """Retourne un estimateur scikit-learn non ajuste."""
 
     def fit(self, train: pd.DataFrame) -> "ModeleFeatures":
+        """Ajuste le modele sur le panel d'apprentissage.
+
+        Args:
+            train: Panel d'apprentissage.
+
+        Returns:
+            L'instance ajustee.
+        """
         X = self._matrice(train)
         y = train[CIBLE].astype(float)
         garde = X.notna().all(axis=1) & y.notna()
-        if garde.sum() < 10:
+        if garde.sum() < MIN_OBS_FEATURES:
             raise ValueError(f"{self.name} : moins de dix observations exploitables")
         self._estimateur = self._construire_estimateur()
         self._estimateur.fit(X[garde], y[garde])
@@ -116,6 +144,14 @@ class ModeleFeatures(ModeleBase):
         return self
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
+        """Produit une prevision par ligne du panel de test.
+
+        Args:
+            test: Lignes a predire.
+
+        Returns:
+            Un tableau de previsions, dans l'ordre d'entree.
+        """
         self._verifier_ajuste()
         X = self._matrice(test).fillna(self._medianes)
         return np.asarray(self._estimateur.predict(X), dtype=float)
@@ -133,71 +169,44 @@ class ElasticNetModel(ModeleFeatures):
 
         return make_pipeline(
             StandardScaler(),
-            ElasticNetCV(
-                l1_ratio=[0.1, 0.5, 0.7, 0.9, 0.95, 1.0],
-                cv=5,
-                random_state=RANDOM_STATE,
-                max_iter=10000,
-            ),
+            ElasticNetCV(**PARAMS_ELASTIC_NET),
         )
 
 
 class RandomForestModel(ModeleFeatures):
+    """Methode d'ensemble par agregation bootstrap (Breiman, 2001)."""
+
     name = "Random Forest"
 
     def _construire_estimateur(self):
         from sklearn.ensemble import RandomForestRegressor
 
-        return RandomForestRegressor(
-            n_estimators=300,
-            max_depth=6,
-            min_samples_leaf=3,
-            max_features=0.7,
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-        )
+        return RandomForestRegressor(**PARAMS_RANDOM_FOREST)
 
 
 class XGBoostModel(ModeleFeatures):
+    """Gradient boosting sequentiel sur donnees tabulaires (Chen et Guestrin, 2016)."""
+
     name = "XGBoost"
 
     def _construire_estimateur(self):
         from xgboost import XGBRegressor
 
-        return XGBRegressor(
-            n_estimators=300,
-            learning_rate=0.05,
-            max_depth=3,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-            verbosity=0,
-        )
+        return XGBRegressor(**PARAMS_XGBOOST)
 
 
 class LightGBMModel(ModeleFeatures):
+    """Gradient boosting par histogrammes (Ke et al., 2017)."""
+
     name = "LightGBM"
 
     def _construire_estimateur(self):
         from lightgbm import LGBMRegressor
 
-        return LGBMRegressor(
-            n_estimators=300,
-            learning_rate=0.05,
-            max_depth=3,
-            num_leaves=8,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-            verbose=-1,
-        )
+        return LGBMRegressor(**PARAMS_LIGHTGBM)
 
 
-# ── Modeles econometriques univaries (un seul pays) ───────────────────────────
-
-PAYS_CIBLE_DEFAUT = "BEN"
+# Modeles econometriques univaries (un seul pays)
 
 
 class ModeleUnPays(ModeleBase):
@@ -208,6 +217,11 @@ class ModeleUnPays(ModeleBase):
     """
 
     def __init__(self, pays_cible: str = PAYS_CIBLE_DEFAUT) -> None:
+        """Fixe le pays sur lequel le modele est estime.
+
+        Args:
+            pays_cible: Code ISO3 du pays retenu.
+        """
         super().__init__()
         self.pays_cible = pays_cible
 
@@ -231,20 +245,32 @@ class ArimaModel(ModeleUnPays):
     def __init__(
         self,
         pays_cible: str = PAYS_CIBLE_DEFAUT,
-        ordres: tuple[tuple[int, int, int], ...] = (
-            (1, 1, 0), (0, 1, 1), (1, 1, 1), (2, 1, 0), (1, 0, 0), (2, 1, 1),
-        ),
+        ordres: tuple[tuple[int, int, int], ...] = ORDRES_ARIMA,
     ) -> None:
+        """Fixe le pays cible et la grille d'ordres a comparer.
+
+        Args:
+            pays_cible: Code ISO3 du pays sur lequel la serie est estimee.
+            ordres: Ordres (p, d, q) candidats, departages par critere AIC.
+        """
         super().__init__(pays_cible)
         self.ordres = ordres
 
     def fit(self, train: pd.DataFrame) -> "ArimaModel":
+        """Ajuste le modele sur le panel d'apprentissage.
+
+        Args:
+            train: Panel d'apprentissage.
+
+        Returns:
+            L'instance ajustee.
+        """
         from statsmodels.tsa.arima.model import ARIMA
 
         sous = self._serie(train)
         y = sous[CIBLE].astype(float).to_numpy()
         y = y[np.isfinite(y)]
-        if y.size < 10:
+        if y.size < MIN_OBS_ARIMA:
             raise ValueError(f"{self.name} : serie trop courte ({y.size} points)")
 
         meilleur_aic, meilleur = np.inf, None
@@ -262,6 +288,14 @@ class ArimaModel(ModeleUnPays):
         return self
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
+        """Produit une prevision par ligne du panel de test.
+
+        Args:
+            test: Lignes a predire.
+
+        Returns:
+            Un tableau de previsions, dans l'ordre d'entree.
+        """
         self._verifier_ajuste()
         sortie, masque = self._gabarit_sortie(test)
         n = int(masque.sum())
@@ -284,18 +318,32 @@ class ArdlModel(ModeleUnPays):
         self,
         pays_cible: str = PAYS_CIBLE_DEFAUT,
         exog: list[str] | None = None,
-        lags: int = 1,
-        order: int = 1,
+        lags: int = ARDL_LAGS,
+        order: int = ARDL_ORDER,
     ) -> None:
+        """Fixe le pays cible, les variables exogenes et les ordres de retard.
+
+        Args:
+            pays_cible: Code ISO3 du pays sur lequel la serie est estimee.
+            exog: Variables explicatives. Les variables par defaut du projet
+                sont retenues si l'argument est omis.
+            lags: Nombre de retards de la variable dependante.
+            order: Nombre de retards des variables exogenes.
+        """
         super().__init__(pays_cible)
-        self.exog = list(exog) if exog is not None else [
-            "masse_monetaire_m2_pib", "bceao_taux_directeur",
-            "ouverture_commerciale", "pib_croissance", "inflation_ipc",
-        ]
+        self.exog = list(exog) if exog is not None else list(EXOG_ARDL_DEFAUT)
         self.lags = lags
         self.order = order
 
     def fit(self, train: pd.DataFrame) -> "ArdlModel":
+        """Ajuste le modele sur le panel d'apprentissage.
+
+        Args:
+            train: Panel d'apprentissage.
+
+        Returns:
+            L'instance ajustee.
+        """
         from statsmodels.tsa.ardl import ARDL
 
         sous = self._serie(train)
@@ -303,10 +351,8 @@ class ArdlModel(ModeleUnPays):
         if manquantes:
             raise KeyError(f"{self.name} : colonnes absentes : {manquantes}")
         donnees = sous[[CIBLE, *self.exog]].dropna()
-        if len(donnees) < 12:
-            raise ValueError(
-                f"{self.name} : {len(donnees)} observations, minimum douze requis"
-            )
+        if len(donnees) < MIN_OBS_ARDL:
+            raise ValueError(f"{self.name} : {len(donnees)} observations, minimum douze requis")
         y = donnees[CIBLE].astype(float).reset_index(drop=True)
         X = donnees[self.exog].astype(float).reset_index(drop=True)
         self._res = ARDL(y, lags=self.lags, exog=X, order=self.order).fit()
@@ -316,6 +362,14 @@ class ArdlModel(ModeleUnPays):
         return self
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
+        """Produit une prevision par ligne du panel de test.
+
+        Args:
+            test: Lignes a predire.
+
+        Returns:
+            Un tableau de previsions, dans l'ordre d'entree.
+        """
         self._verifier_ajuste()
         sortie, masque = self._gabarit_sortie(test)
         if masque.sum() == 0:
@@ -345,18 +399,14 @@ class ArdlModel(ModeleUnPays):
                     valeur += coef * float(val)
             previsions.append(valeur)
             y_prec = valeur
-            self._derniers_x = {c: float(ligne.get(c, self._derniers_x.get(c, 0.0)))
-                                for c in self.exog}
+            self._derniers_x = {
+                c: float(ligne.get(c, self._derniers_x.get(c, 0.0))) for c in self.exog
+            }
         sortie[masque] = previsions
         return sortie
 
 
-# ── Modeles de panel ──────────────────────────────────────────────────────────
-
-EXOG_PANEL_DEFAUT = [
-    "pib_croissance", "inflation_ipc", "masse_monetaire_m2_pib",
-    "ouverture_commerciale", "ide_pib", "fbcf_pib",
-]
+# Modeles de panel
 
 
 class PanelFEModel(ModeleBase):
@@ -369,17 +419,31 @@ class PanelFEModel(ModeleBase):
     name = "Panel FE"
 
     def __init__(self, exog: list[str] | None = None) -> None:
+        """Fixe les variables explicatives du modele de panel.
+
+        Args:
+            exog: Colonnes explicatives. Les variables par defaut du projet
+                sont retenues si l'argument est omis.
+        """
         super().__init__()
         self.exog = list(exog) if exog is not None else list(EXOG_PANEL_DEFAUT)
 
     def fit(self, train: pd.DataFrame) -> "PanelFEModel":
+        """Ajuste le modele sur le panel d'apprentissage.
+
+        Args:
+            train: Panel d'apprentissage.
+
+        Returns:
+            L'instance ajustee.
+        """
         from linearmodels.panel import PanelOLS
 
         manquantes = [c for c in self.exog if c not in train.columns]
         if manquantes:
             raise KeyError(f"{self.name} : colonnes absentes : {manquantes}")
         d = train[["iso3", "annee", CIBLE, *self.exog]].dropna()
-        if len(d) < 20:
+        if len(d) < MIN_OBS_PANEL:
             raise ValueError(f"{self.name} : {len(d)} observations, minimum vingt")
         panel = d.set_index(["iso3", "annee"])
         res = PanelOLS(panel[CIBLE], panel[self.exog], entity_effects=True).fit(
@@ -395,6 +459,14 @@ class PanelFEModel(ModeleBase):
         return self
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
+        """Produit une prevision par ligne du panel de test.
+
+        Args:
+            test: Lignes a predire.
+
+        Returns:
+            Un tableau de previsions, dans l'ordre d'entree.
+        """
         self._verifier_ajuste()
         X = test[self.exog].astype(float)
         medianes = X.median()
@@ -421,6 +493,12 @@ class AndersonHsiaoModel(ModeleBase):
     name = "Anderson-Hsiao IV"
 
     def __init__(self, exog: list[str] | None = None) -> None:
+        """Fixe les variables explicatives du modele de panel.
+
+        Args:
+            exog: Colonnes explicatives. Les variables par defaut du projet
+                sont retenues si l'argument est omis.
+        """
         super().__init__()
         self.exog = list(exog) if exog is not None else list(EXOG_PANEL_DEFAUT)
 
@@ -436,6 +514,14 @@ class AndersonHsiaoModel(ModeleBase):
         return d
 
     def fit(self, train: pd.DataFrame) -> "AndersonHsiaoModel":
+        """Ajuste le modele sur le panel d'apprentissage.
+
+        Args:
+            train: Panel d'apprentissage.
+
+        Returns:
+            L'instance ajustee.
+        """
         from linearmodels.iv import IV2SLS
 
         manquantes = [c for c in self.exog if c not in train.columns]
@@ -444,7 +530,7 @@ class AndersonHsiaoModel(ModeleBase):
         d = self._preparer(train)
         cols_d = [f"d_{c}" for c in self.exog]
         d = d.dropna(subset=["d_y", "d_y_L1", "y_L2", "y_L3", *cols_d])
-        if len(d) < 20:
+        if len(d) < MIN_OBS_PANEL:
             raise ValueError(
                 f"{self.name} : {len(d)} observations apres differenciation, "
                 "minimum vingt (le panel est trop court)"

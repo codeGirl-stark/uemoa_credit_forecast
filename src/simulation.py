@@ -9,18 +9,27 @@ d'une variable dependante retardee.
 import numpy as np
 import pandas as pd
 
-CIBLE = "credit_prive_pib"
+from src.config import (
+    ANNEE_DEBUT,
+    CIBLE,
+    MC_BETA_DEFAUT,
+    MC_LONGUEURS_PANEL,
+    MC_N_REPLICATIONS,
+    MC_PERIODES_RODAGE,
+    MC_RHO_DEFAUT,
+    RANDOM_STATE,
+)
 
 
 def simuler_panel_dynamique(
     N: int = 20,
     T: int = 35,
-    rho: float = 0.6,
-    beta: float = 0.5,
+    rho: float = MC_RHO_DEFAUT,
+    beta: float = MC_BETA_DEFAUT,
     sigma_effet: float = 1.0,
     sigma_bruit: float = 0.5,
-    rodage: int = 50,
-    seed: int = 42,
+    rodage: int = MC_PERIODES_RODAGE,
+    seed: int = RANDOM_STATE,
 ) -> pd.DataFrame:
     """Genere un panel suivant y_it = rho*y_i,t-1 + beta*x_it + a_i + e_it.
 
@@ -42,9 +51,7 @@ def simuler_panel_dynamique(
             x = rng.normal(0, 1)
             y = rho * y + beta * x + effets[i] + rng.normal(0, sigma_bruit)
             if t >= 0:
-                lignes.append(
-                    {"iso3": f"P{i:02d}", "annee": 1990 + t, CIBLE: y, "x1": x}
-                )
+                lignes.append({"iso3": f"P{i:02d}", "annee": ANNEE_DEBUT + t, CIBLE: y, "x1": x})
     return pd.DataFrame(lignes)
 
 
@@ -89,11 +96,11 @@ def _rho_anderson_hsiao(df: pd.DataFrame) -> float:
 
 def experience_nickell(
     N: int = 20,
-    longueurs: tuple[int, ...] = (10, 15, 25, 35, 50),
-    rho: float = 0.7,
-    beta: float = 0.5,
-    n_rep: int = 200,
-    seed: int = 42,
+    longueurs: tuple[int, ...] = MC_LONGUEURS_PANEL,
+    rho: float = MC_RHO_DEFAUT,
+    beta: float = MC_BETA_DEFAUT,
+    n_rep: int = MC_N_REPLICATIONS,
+    seed: int = RANDOM_STATE,
 ) -> pd.DataFrame:
     """Mesure le biais des deux estimateurs pour differentes longueurs de panel.
 
@@ -110,9 +117,7 @@ def experience_nickell(
     for T in longueurs:
         estimations = {"Effets fixes": [], "Anderson-Hsiao": []}
         for rep in range(n_rep):
-            df = simuler_panel_dynamique(
-                N=N, T=T, rho=rho, beta=beta, seed=seed + rep * 1000 + T
-            )
+            df = simuler_panel_dynamique(N=N, T=T, rho=rho, beta=beta, seed=seed + rep * 1000 + T)
             estimations["Effets fixes"].append(_rho_effets_fixes(df))
             estimations["Anderson-Hsiao"].append(_rho_anderson_hsiao(df))
         for nom, valeurs in estimations.items():

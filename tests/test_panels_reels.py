@@ -5,7 +5,7 @@ Ces tests sont ignores tant que la collecte n'a pas ete lancee.
 
 import pytest
 
-from src.data import UEMOA, PANEL_ETENDU, load_panel
+from src.data import UEMOA, load_panel
 
 CIBLE = "credit_prive_pib"
 

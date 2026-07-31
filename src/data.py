@@ -4,32 +4,41 @@ from pathlib import Path
 
 import pandas as pd
 
-# ── Composition des panels ────────────────────────────────────────────────────
-
-UEMOA = ["BEN", "BFA", "CIV", "GNB", "MLI", "NER", "SEN", "TGO"]
-CEMAC = ["CMR", "CAF", "TCD", "COG", "GNQ", "GAB"]
-FLOTTANT = ["GHA", "NGA", "GMB", "GIN", "SLE", "LBR", "CPV"]
-PANEL_ETENDU = UEMOA + CEMAC + FLOTTANT
-
-ZONE_FRANC = UEMOA + CEMAC
-
-_REGIMES = (
-    {iso3: "UEMOA" for iso3 in UEMOA}
-    | {iso3: "CEMAC" for iso3 in CEMAC}
-    | {iso3: "flottant" for iso3 in FLOTTANT}
+from src.config import (
+    ANNEE_DEBUT,
+    ANNEE_FIN,
+    CEMAC,
+    CIBLE,
+    DOSSIER_DATA,
+    FICHIER_PANEL_ETENDU,
+    FICHIER_PANEL_UEMOA,
+    FLOTTANT,
+    PANEL_ETENDU,
+    REGIMES,
+    UEMOA,
+    ZONE_FRANC,
 )
 
-CIBLE = "credit_prive_pib"
-ANNEE_DEBUT = 1990
-ANNEE_FIN = 2024
-
-_RACINE = Path(__file__).resolve().parent.parent
-_DATA = _RACINE / "data"
+# Reexportes pour que les appelants historiques continuent de fonctionner.
+__all__ = [
+    "UEMOA",
+    "CEMAC",
+    "FLOTTANT",
+    "PANEL_ETENDU",
+    "ZONE_FRANC",
+    "CIBLE",
+    "ANNEE_DEBUT",
+    "ANNEE_FIN",
+    "regime_de_change",
+    "load_panel",
+    "add_lags",
+    "split_temporal",
+]
 
 
 def regime_de_change(iso3: str) -> str:
     """Retourne le regime de change du pays. Leve KeyError si hors panel."""
-    return _REGIMES[iso3]
+    return REGIMES[iso3]
 
 
 def load_panel(scope: str = "uemoa", data_dir: Path | None = None) -> pd.DataFrame:
@@ -37,11 +46,8 @@ def load_panel(scope: str = "uemoa", data_dir: Path | None = None) -> pd.DataFra
 
     scope : 'uemoa' pour les 8 pays, 'etendu' pour les 21.
     """
-    dossier = Path(data_dir) if data_dir is not None else _DATA
-    fichiers = {
-        "uemoa": "panel_uemoa_1990_2024.csv",
-        "etendu": "panel_afrique_1990_2024.csv",
-    }
+    dossier = Path(data_dir) if data_dir is not None else DOSSIER_DATA
+    fichiers = {"uemoa": FICHIER_PANEL_UEMOA, "etendu": FICHIER_PANEL_ETENDU}
     if scope not in fichiers:
         raise ValueError(f"scope inconnu : {scope!r} (attendu 'uemoa' ou 'etendu')")
     chemin = dossier / fichiers[scope]

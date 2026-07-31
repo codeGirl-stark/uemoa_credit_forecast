@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.simulation import simuler_panel_dynamique, experience_nickell
+from src.simulation import experience_nickell, simuler_panel_dynamique
 
 
 def test_le_panel_simule_a_la_bonne_forme():

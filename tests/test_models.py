@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.models import ModeleBase, MarcheAleatoire
+from src.models import MarcheAleatoire, ModeleBase
 
 
 def panel_jouet(n_pays=3, n_annees=20, seed=42):
@@ -12,17 +12,19 @@ def panel_jouet(n_pays=3, n_annees=20, seed=42):
         y = 10.0 + i
         for annee in range(2005, 2005 + n_annees):
             y = 0.7 * y + 3.0 + rng.normal(0, 0.5)
-            lignes.append({
-                "iso3": iso3,
-                "annee": annee,
-                "credit_prive_pib": y,
-                "pib_croissance": rng.normal(4, 2),
-                "inflation_ipc": rng.normal(2, 1),
-            })
+            lignes.append(
+                {
+                    "iso3": iso3,
+                    "annee": annee,
+                    "credit_prive_pib": y,
+                    "pib_croissance": rng.normal(4, 2),
+                    "inflation_ipc": rng.normal(2, 1),
+                }
+            )
     return pd.DataFrame(lignes)
 
 
-# ── Tache 7 : interface et marche aleatoire ───────────────────────────────────
+# Tache 7 : interface et marche aleatoire
 
 
 def test_modele_base_impose_fit_et_predict():
@@ -60,11 +62,13 @@ def test_predict_avant_fit_leve_une_erreur():
         MarcheAleatoire().predict(panel_jouet())
 
 
-# ── Tache 8 : modeles a matrice de variables explicatives ─────────────────────
-
+# Tache 8 : modeles a matrice de variables explicatives
 from src.models import (
-    ElasticNetModel, RandomForestModel, XGBoostModel, LightGBMModel,
     FEATURES_DEFAUT,
+    ElasticNetModel,
+    LightGBMModel,
+    RandomForestModel,
+    XGBoostModel,
 )
 
 MODELES_FEATURES = [ElasticNetModel, RandomForestModel, XGBoostModel, LightGBMModel]
@@ -116,9 +120,8 @@ def test_modele_features_refuse_une_colonne_absente():
         RandomForestModel(features=["colonne_inexistante"]).fit(df)
 
 
-# ── Tache 9 : modeles econometriques univaries ────────────────────────────────
-
-from src.models import ArimaModel, ArdlModel
+# Tache 9 : modeles econometriques univaries
+from src.models import ArdlModel, ArimaModel
 
 
 def test_arima_sajuste_et_predit_sur_un_pays():
@@ -143,9 +146,9 @@ def test_arima_ignore_les_lignes_hors_pays_cible():
 
 def test_ardl_sajuste_et_predit():
     df = panel_jouet(n_annees=35)
-    modele = ArdlModel(
-        pays_cible="BEN", exog=["pib_croissance", "inflation_ipc"]
-    ).fit(df[df["annee"] < 2039])
+    modele = ArdlModel(pays_cible="BEN", exog=["pib_croissance", "inflation_ipc"]).fit(
+        df[df["annee"] < 2039]
+    )
     test = df[(df["annee"] == 2039) & (df["iso3"] == "BEN")]
     prevu = modele.predict(test)
     assert len(prevu) == 1
@@ -162,9 +165,8 @@ def test_les_modeles_univaries_ont_des_noms_distincts():
     assert ArimaModel().name != ArdlModel().name
 
 
-# ── Tache 10 : modeles de panel ───────────────────────────────────────────────
-
-from src.models import PanelFEModel, AndersonHsiaoModel
+# Tache 10 : modeles de panel
+from src.models import AndersonHsiaoModel, PanelFEModel
 
 
 def test_panel_fe_sajuste_et_predit_sur_tous_les_pays():

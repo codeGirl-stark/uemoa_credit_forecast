@@ -1,8 +1,7 @@
 import numpy as np
-import pandas as pd
 import pytest
 
-from src.validation import rmse, mae, r2, mape, mase, toutes_metriques
+from src.validation import mae, mape, mase, r2, rmse, toutes_metriques
 
 
 def test_rmse_nul_sur_prevision_parfaite():
@@ -63,9 +62,8 @@ def test_les_metriques_ignorent_les_valeurs_manquantes():
     assert rmse(y, p) == pytest.approx(0.0)
 
 
-# ── Tache 4 : origine glissante ───────────────────────────────────────────────
-
-from src.validation import origines_glissantes, ORIGINE_INITIALE
+# Tache 4 : origine glissante
+from src.validation import ORIGINE_INITIALE, origines_glissantes
 
 
 def test_quinze_origines_de_2010_a_2024():
@@ -95,8 +93,7 @@ def test_origines_glissantes_refuse_un_intervalle_vide():
         list(origines_glissantes(2024, 2010))
 
 
-# ── Tache 5 : Diebold-Mariano ─────────────────────────────────────────────────
-
+# Tache 5 : Diebold-Mariano
 from src.validation import diebold_mariano
 
 
@@ -139,8 +136,7 @@ def test_diebold_mariano_sur_erreurs_identiques_retourne_nan():
     assert np.isnan(p)
 
 
-# ── Tache 6 : bootstrap par blocs ─────────────────────────────────────────────
-
+# Tache 6 : bootstrap par blocs
 from src.validation import bootstrap_blocs_ic
 
 
@@ -165,10 +161,12 @@ def test_ic_bootstrap_est_reproductible():
 def test_ic_plus_large_quand_le_bruit_augmente():
     rng = np.random.default_rng(5)
     y = rng.normal(0, 1, 150)
-    faible = bootstrap_blocs_ic(y, y + rng.normal(0, 0.2, 150), rmse,
-                                taille_bloc=10, n_boot=300, seed=42)
-    fort = bootstrap_blocs_ic(y, y + rng.normal(0, 3.0, 150), rmse,
-                              taille_bloc=10, n_boot=300, seed=42)
+    faible = bootstrap_blocs_ic(
+        y, y + rng.normal(0, 0.2, 150), rmse, taille_bloc=10, n_boot=300, seed=42
+    )
+    fort = bootstrap_blocs_ic(
+        y, y + rng.normal(0, 3.0, 150), rmse, taille_bloc=10, n_boot=300, seed=42
+    )
     assert (fort[1] - fort[0]) > (faible[1] - faible[0])
 
 
