@@ -1,0 +1,7 @@
+N,estimateur,biais,ecart_type
+8,Effets fixes,-0.0318,0.0338
+8,Anderson-Hsiao,0.044,0.2506
+21,Effets fixes,-0.0281,0.0202
+21,Anderson-Hsiao,0.0156,0.1776
+50,Effets fixes,-0.0275,0.0127
+50,Anderson-Hsiao,0.0116,0.1371

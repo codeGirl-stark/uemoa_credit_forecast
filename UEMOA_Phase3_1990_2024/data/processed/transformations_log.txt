@@ -1,0 +1,2 @@
+2026-07-31 14:41:41 | copie raw vers processed | source=/home/jazzmeen/Documents/Recherche master/Travaux/UEMOA_Phase3_1990_2024/data/panel_uemoa_1990_2024.csv | cible=/home/jazzmeen/Documents/Recherche master/Travaux/UEMOA_Phase3_1990_2024/data/processed/panel_uemoa_1990_2024.csv
+2026-07-31 14:41:41 | copie raw vers processed | source=/home/jazzmeen/Documents/Recherche master/Travaux/UEMOA_Phase3_1990_2024/data/panel_afrique_1990_2024.csv | cible=/home/jazzmeen/Documents/Recherche master/Travaux/UEMOA_Phase3_1990_2024/data/processed/panel_afrique_1990_2024.csv

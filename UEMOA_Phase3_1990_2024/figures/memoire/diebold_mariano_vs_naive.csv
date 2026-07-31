@@ -1,0 +1,9 @@
+Modele,DM,p_value,Verdict,N_communes
+Anderson-Hsiao IV,0.304,0.7619,non distinguable,120
+Panel FE,0.433,0.666,non distinguable,120
+ARDL,1.145,0.2715,non distinguable,15
+ARIMA,1.499,0.156,non distinguable,15
+Random Forest,1.909,0.0586,non distinguable,120
+XGBoost,3.027,0.003,battu par la naive,120
+Elastic Net,3.145,0.0021,battu par la naive,120
+LightGBM,3.367,0.001,battu par la naive,120

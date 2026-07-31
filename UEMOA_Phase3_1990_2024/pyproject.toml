@@ -1,0 +1,73 @@
+[project]
+name = "uemoa-credit-forecast"
+version = "1.0.0"
+description = "Prevision du credit bancaire en zone UEMOA : comparaison econometrie et apprentissage automatique"
+requires-python = ">=3.11"
+authors = [{ name = "Akoua Robertine Jasmine GBOLOGANGBE" }]
+readme = "README.md"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C90",  # mccabe
+    "N",    # pep8-naming
+    "D",    # pydocstyle
+]
+ignore = [
+    "D203",  # incompatible avec D211
+    "D213",  # incompatible avec D212
+    "N803",  # les noms de variables econometriques suivent la notation usuelle
+    "N806",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+# Les fonctions de test se documentent par leur nom.
+# E402 : les imports sont groupes par bloc teste, ce qui suit la construction
+# incrementale des modules et rend les fichiers plus lisibles.
+# N802 : les noms de tests reprennent la notation econometrique usuelle, ou T
+# designe la longueur du panel.
+"tests/*" = ["D100", "D101", "D102", "D103", "D107", "E402", "N802"]
+# Collecteurs des phases 1 et 2 : conserves en l'etat comme trace
+# historique de la demarche, ils ne sont plus modifies.
+"collects/download_data.py" = ["D", "E", "F", "N", "B", "I", "UP", "C90"]
+"collects/collect_phase2.py" = ["D", "E", "F", "N", "B", "I", "UP", "C90"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["src/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 70
+show_missing = true

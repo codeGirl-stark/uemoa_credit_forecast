@@ -1,0 +1,147 @@
+{
+  "Marche aleatoire": {
+    "type": "Marche aleatoire",
+    "parametres": {}
+  },
+  "ARIMA": {
+    "type": "ARIMA",
+    "parametres": {}
+  },
+  "ARDL": {
+    "type": "ARDL",
+    "parametres": {}
+  },
+  "Panel FE": {
+    "type": "Panel FE",
+    "parametres": {}
+  },
+  "Anderson-Hsiao IV": {
+    "type": "Anderson-Hsiao IV",
+    "parametres": {}
+  },
+  "Elastic Net": {
+    "type": "Elastic Net",
+    "parametres": {
+      "memory": null,
+      "transform_input": null,
+      "verbose": false,
+      "standardscaler__copy": true,
+      "standardscaler__with_mean": true,
+      "standardscaler__with_std": true,
+      "elasticnetcv__alphas": 100,
+      "elasticnetcv__copy_X": true,
+      "elasticnetcv__cv": 5,
+      "elasticnetcv__eps": 0.001,
+      "elasticnetcv__fit_intercept": true,
+      "elasticnetcv__l1_ratio": [
+        0.1,
+        0.5,
+        0.7,
+        0.9,
+        0.95,
+        1.0
+      ],
+      "elasticnetcv__max_iter": 10000,
+      "elasticnetcv__n_jobs": null,
+      "elasticnetcv__positive": false,
+      "elasticnetcv__precompute": "auto",
+      "elasticnetcv__random_state": 42,
+      "elasticnetcv__selection": "cyclic",
+      "elasticnetcv__tol": 0.0001,
+      "elasticnetcv__verbose": 0
+    }
+  },
+  "Random Forest": {
+    "type": "Random Forest",
+    "parametres": {
+      "bootstrap": true,
+      "ccp_alpha": 0.0,
+      "criterion": "squared_error",
+      "max_depth": 6,
+      "max_features": 0.7,
+      "max_leaf_nodes": null,
+      "max_samples": null,
+      "min_impurity_decrease": 0.0,
+      "min_samples_leaf": 3,
+      "min_samples_split": 2,
+      "min_weight_fraction_leaf": 0.0,
+      "monotonic_cst": null,
+      "n_estimators": 300,
+      "n_jobs": -1,
+      "oob_score": false,
+      "random_state": 42,
+      "verbose": 0,
+      "warm_start": false
+    }
+  },
+  "XGBoost": {
+    "type": "XGBoost",
+    "parametres": {
+      "objective": "reg:squarederror",
+      "base_score": null,
+      "booster": null,
+      "callbacks": null,
+      "colsample_bylevel": null,
+      "colsample_bynode": null,
+      "colsample_bytree": 0.8,
+      "device": null,
+      "early_stopping_rounds": null,
+      "enable_categorical": false,
+      "eval_metric": null,
+      "feature_types": null,
+      "feature_weights": null,
+      "gamma": null,
+      "grow_policy": null,
+      "importance_type": null,
+      "interaction_constraints": null,
+      "learning_rate": 0.05,
+      "max_bin": null,
+      "max_cat_threshold": null,
+      "max_cat_to_onehot": null,
+      "max_delta_step": null,
+      "max_depth": 3,
+      "max_leaves": null,
+      "min_child_weight": null,
+      "missing": NaN,
+      "monotone_constraints": null,
+      "multi_strategy": null,
+      "n_estimators": 300,
+      "n_jobs": -1,
+      "num_parallel_tree": null,
+      "random_state": 42,
+      "reg_alpha": null,
+      "reg_lambda": null,
+      "sampling_method": null,
+      "scale_pos_weight": null,
+      "subsample": 0.8,
+      "tree_method": null,
+      "validate_parameters": null,
+      "verbosity": 0
+    }
+  },
+  "LightGBM": {
+    "type": "LightGBM",
+    "parametres": {
+      "boosting_type": "gbdt",
+      "class_weight": null,
+      "colsample_bytree": 0.8,
+      "importance_type": "split",
+      "learning_rate": 0.05,
+      "max_depth": 3,
+      "min_child_samples": 20,
+      "min_child_weight": 0.001,
+      "min_split_gain": 0.0,
+      "n_estimators": 300,
+      "n_jobs": -1,
+      "num_leaves": 8,
+      "objective": null,
+      "random_state": 42,
+      "reg_alpha": 0.0,
+      "reg_lambda": 0.0,
+      "subsample": 0.8,
+      "subsample_for_bin": 200000,
+      "subsample_freq": 0,
+      "verbose": -1
+    }
+  }
+}

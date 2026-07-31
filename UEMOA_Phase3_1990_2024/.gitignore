@@ -1,0 +1,47 @@
+# Secrets et variables d'environnement
+.env
+.env.*
+*.key
+*.pem
+*.p12
+credentials.json
+
+# Environnements Python
+# Sans barre oblique finale : couvre aussi le lien symbolique vers la racine.
+.venv
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+
+# Carnets
+.ipynb_checkpoints/
+
+# Tests et couverture
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Outils
+.ruff_cache/
+.mypy_cache/
+
+# Systeme
+.DS_Store
+Thumbs.db
+
+# Environnements de developpement
+.idea/
+.vscode/
+
+# Fichiers temporaires
+*.tmp
+*.bak
+*.log
+
+# Artefacts volumineux regeneres par le pipeline.
+# Les modeles entraines sont reproductibles via src/run_pipeline.py --step train.
+models/*.joblib

@@ -1,0 +1,14 @@
+,0
+periode,1990-2024
+panel_uemoa_obs,280
+panel_etendu_obs,735
+n_pays_etendu,21
+n_modeles,9
+n_origines,15
+meilleur_modele,Marche aleatoire
+meilleur_rmse,0.958
+meilleur_mase,0.472
+rmse_marche_aleatoire,0.958
+n_battent_la_naive,0
+n_non_distinguables,5
+n_battus_par_la_naive,3
