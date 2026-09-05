@@ -9,6 +9,9 @@ meilleur_modele,Marche aleatoire
 meilleur_rmse,0.958
 meilleur_mase,0.472
 rmse_marche_aleatoire,0.958
-n_battent_la_naive,0
-n_non_distinguables,5
-n_battus_par_la_naive,3
+benin_battent_la_naive,0
+benin_non_distinguables,5
+benin_battus_par_la_naive,3
+uemoa_battent_la_naive,0
+uemoa_non_distinguables,3
+uemoa_battus_par_la_naive,3

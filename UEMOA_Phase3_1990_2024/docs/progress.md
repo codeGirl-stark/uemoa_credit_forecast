@@ -5,6 +5,53 @@ rencontrees.
 
 ---
 
+## 2026-08-19 : audit et correction des resultats
+
+**Fait**
+
+- Audit complet du dossier : recalcul de toutes les metriques publiees depuis
+  les fichiers de previsions, verification des tests statistiques, relecture
+  du code d'estimation.
+- Les metriques du chapitre 4 se reproduisent a la troisieme decimale. Le
+  resultat central resiste a quatre variantes de protocole.
+- Correction du classement du Cap-Vert, qui portait a lui seul la conclusion
+  sur le regime de change. Reclasse en ancrage fixe, groupe distinct.
+- Separation des tests de Diebold-Mariano par perimetre, avec garde-fou dans
+  `src/validation.py` pour empecher que l'erreur se reproduise.
+- Ajout d'une variante du test agregeant le differentiel de perte par annee,
+  qui tient compte de la dependance transversale.
+- Ajout d'un protocole ex ante en robustesse.
+- Deplacement des quatre familles de tests statistiques du carnet 02 vers
+  `src/tests_stats.py`, avec correction du test CD et des moments du test IPS.
+- Correction de la prevision de l'ARDL et de l'echelle de la MASE.
+- Estimation d'un modele par regime pour la decomposition SHAP.
+- Carnet 08, qui rend reproductible la projection 2025-2026.
+- 134 tests, contre 102.
+
+**Difficultes**
+
+- La simulation des moments du test IPS produisait d'abord des ecarts-types de
+  l'ordre de 76 sur les series les plus courtes. En cause, le nombre de retards
+  par defaut de statsmodels, proportionnel a douze fois la racine quatrieme de
+  la longueur, qui ne laisse pas assez de degres de liberte sur trente points.
+  Plafonne par la regle de Schwert.
+- La valeur de validation de l'estimateur d'Anderson-Hsiao documentee en phase
+  3 ne se reproduit par aucun chemin de code. Remplacee par une moyenne sur
+  200 replications, figee par un test.
+- Corriger le bug de l'ARDL degrade son RMSE sur le Benin, de 1,148 a 1,563 :
+  appliquer les coefficients contemporains a leurs vraies valeurs nuit a la
+  prevision, ces coefficients etant tous non significatifs. Le resultat est
+  contre-intuitif mais coherent avec le reste du chapitre.
+
+**Reste**
+
+- Reprendre le chapitre 4 : retirer la section VII, le tableau 4.13 et le
+  commentaire du tableau 4.9, remplacer les p-valeurs du tableau 4.11.
+- Recouper les series de taux directeurs BCEAO et BEAC saisies a la main.
+- Renommer la branche `dev` en `main` et poser les etiquettes de version.
+
+---
+
 ## 2026-07-31 : mise en conformite avec le canevas
 
 **Fait**

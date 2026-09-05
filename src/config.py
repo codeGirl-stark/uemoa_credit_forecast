@@ -31,15 +31,40 @@ FICHIER_LOG_TRANSFORMATIONS: Final[str] = "transformations_log.txt"
 
 UEMOA: Final[list[str]] = ["BEN", "BFA", "CIV", "GNB", "MLI", "NER", "SEN", "TGO"]
 CEMAC: Final[list[str]] = ["CMR", "CAF", "TCD", "COG", "GNQ", "GAB"]
-FLOTTANT: Final[list[str]] = ["GHA", "NGA", "GMB", "GIN", "SLE", "LBR", "CPV"]
-PANEL_ETENDU: Final[list[str]] = UEMOA + CEMAC + FLOTTANT
+
+# Le Cap-Vert n'est pas un pays a change flottant : l'escudo est ancre au
+# franc portugais depuis 1998 puis a l'euro, a parite fixe, dans le cadre d'un
+# accord de cooperation de change avec le Portugal. Le classer avec les
+# flottants faussait le groupe temoin. Il forme donc son propre groupe.
+ANCRAGE_FIXE: Final[list[str]] = ["CPV"]
+FLOTTANT: Final[list[str]] = ["GHA", "NGA", "GMB", "GIN", "SLE", "LBR"]
+
+PANEL_ETENDU: Final[list[str]] = UEMOA + CEMAC + ANCRAGE_FIXE + FLOTTANT
 ZONE_FRANC: Final[list[str]] = UEMOA + CEMAC
 
 REGIMES: Final[dict[str, str]] = (
     {iso3: "UEMOA" for iso3 in UEMOA}
     | {iso3: "CEMAC" for iso3 in CEMAC}
+    | {iso3: "ancrage fixe" for iso3 in ANCRAGE_FIXE}
     | {iso3: "flottant" for iso3 in FLOTTANT}
 )
+
+# Codage numerique du regime, utilise comme variable explicative.
+CODE_REGIME: Final[dict[str, int]] = {
+    "UEMOA": 0,
+    "CEMAC": 1,
+    "flottant": 2,
+    "ancrage fixe": 3,
+}
+
+# Reserves a porter en note dans le memoire : deux pays du groupe flottant ont
+# un regime de fait plus contraint que ne le suggere leur classement officiel.
+RESERVES_REGIME: Final[dict[str, str]] = {
+    "NGA": "regime de fait administre sur une large partie de la periode, "
+    "avec taux officiel maintenu et marches paralleles",
+    "LBR": "economie fortement dollarisee, le dollar americain circule "
+    "parallelement au dollar liberien",
+}
 
 # La Guinee-Bissau rejoint l'UEMOA en 1997.
 ENTREE_UEMOA: Final[dict[str, int]] = {iso3: 1990 for iso3 in UEMOA} | {"GNB": 1997}
@@ -66,6 +91,7 @@ FEATURES_DEFAUT: Final[list[str]] = [
     "urbanisation",
     "fbcf_pib",
     "conso_menages_pib",
+    "regime_code",
     "annee",
 ]
 
@@ -113,6 +139,16 @@ BOOTSTRAP_TAILLE_BLOC: Final[int] = 8
 BOOTSTRAP_ALPHA: Final[float] = 0.05
 
 SEUIL_SIGNIFICATIVITE: Final[float] = 0.05
+
+# Tests statistiques
+
+# Les moments de la statistique t moyenne du test d'Im, Pesaran et Shin
+# dependent de la longueur de serie et de l'ordre de retard retenu. Ils sont
+# obtenus par simulation sous l'hypothese nulle plutot que lus dans une table
+# tabulee pour un cas particulier.
+IPS_N_SIMULATIONS: Final[int] = 2000
+MIN_OBS_RACINE_UNITAIRE: Final[int] = 12
+MIN_OBS_CHOW_PAR_SOUS_PERIODE: Final[int] = 4
 
 # Effectifs minimaux exiges avant estimation.
 MIN_OBS_FEATURES: Final[int] = 10

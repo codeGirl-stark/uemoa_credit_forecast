@@ -1,0 +1,5 @@
+Modele,Prevision maximale,Reel maximal,Ecart au sommet
+LightGBM,30.0,67.9,37.9
+Random Forest,30.5,67.9,37.3
+XGBoost,31.0,67.9,36.9
+Elastic Net,62.8,67.9,5.1

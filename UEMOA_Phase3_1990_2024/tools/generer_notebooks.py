@@ -8,14 +8,16 @@ d'evaluation vit dans le module partage, pas dans les cellules.
 import json
 from pathlib import Path
 
-NB_DIR = Path("/home/jazzmeen/Documents/Recherche master/Travaux/UEMOA_Phase3_1990_2024/notebooks")
+NB_DIR = Path(__file__).resolve().parent.parent / "notebooks"
 
 
 def md(texte):
+    """Cellule de texte."""
     return {"cell_type": "markdown", "metadata": {}, "source": texte.strip().split("\n")}
 
 
 def code(texte):
+    """Cellule de code."""
     return {
         "cell_type": "code",
         "execution_count": None,
@@ -26,6 +28,7 @@ def code(texte):
 
 
 def ecrire(nom, cellules):
+    """Ecrit un carnet sur disque a partir de ses cellules."""
     # Les sources doivent se terminer par \n sauf la derniere ligne.
     for c in cellules:
         c["source"] = [ligne + "\n" for ligne in c["source"][:-1]] + [c["source"][-1]]
@@ -147,9 +150,12 @@ comparaison = pd.DataFrame({
     "obs_2000_2024": apres["count"],
     "moyenne_2000_2024": apres["mean"].round(2),
 })
-comparaison["ecart"] = (comparaison["moyenne_2000_2024"] - comparaison["moyenne_1990_1999"]).round(2)
+comparaison["ecart"] = (
+    comparaison["moyenne_2000_2024"] - comparaison["moyenne_1990_1999"]
+).round(2)
 print(comparaison.to_string())
-print(f"\\nObservations gagnees : {int(avant['count'].sum())} (+{100*avant['count'].sum()/apres['count'].sum():.0f}%)")
+gain = 100 * avant["count"].sum() / apres["count"].sum()
+print(f"\\nObservations gagnees : {int(avant['count'].sum())} (+{gain:.0f}%)")
 """),
     md("## 5. Évolution par pays UEMOA"),
     code("""
@@ -251,175 +257,151 @@ NB02 = [
 Quatre familles de tests, dans cet ordre :
 
 1. **Racine unitaire individuelle** (ADF, KPSS), l'ordre d'intégration justifie l'ARDL
-2. **Dépendance transversale** (CD de Pesaran), sur 21 pays, un rejet invalide les
-   erreurs-types de panel usuelles
+2. **Dépendance transversale** (CD de Pesaran), un rejet impose des erreurs-types groupées
 3. **Racine unitaire en panel** (Im-Pesaran-Shin)
 4. **Rupture structurelle** (Chow sur 1994)
+
+Les quatre tests sont implémentés dans `src/tests_stats.py` et couverts par les
+tests unitaires du projet. Ce carnet ne fait que les appeler et commenter leurs
+sorties.
 """),
     code(PREAMBULE + """
-from scipy import stats
-from statsmodels.tsa.stattools import adfuller, kpss
-import statsmodels.api as sm
-
 from src.data import load_panel
+from src.tests_stats import chow, im_pesaran_shin, pesaran_cd, tests_racine_unitaire
 
 uemoa = load_panel("uemoa")
 etendu = load_panel("etendu")
 print(f"UEMOA {len(uemoa)} obs | etendu {len(etendu)} obs")
+print(etendu.groupby("regime_change")["iso3"].nunique().to_string())
 """),
-    md("## 1. Tests de racine unitaire par pays (ADF et KPSS)"),
-    code("""
-def tests_racine_unitaire(df, variable="credit_prive_pib"):
-    lignes = []
-    for iso3, groupe in df.groupby("iso3"):
-        serie = groupe.sort_values("annee")[variable].dropna()
-        if len(serie) < 12:
-            continue
-        try:
-            adf_niveau = adfuller(serie, autolag="AIC")
-            adf_diff = adfuller(serie.diff().dropna(), autolag="AIC")
-            kpss_niveau = kpss(serie, regression="c", nlags="auto")
-        except Exception:
-            continue
-        lignes.append({
-            "iso3": iso3,
-            "ADF_niveau_p": round(adf_niveau[1], 4),
-            "ADF_diff_p": round(adf_diff[1], 4),
-            "KPSS_niveau_p": round(kpss_niveau[1], 4),
-            "ordre": "I(1)" if (adf_niveau[1] > 0.05 and adf_diff[1] < 0.05) else
-                     "I(0)" if adf_niveau[1] < 0.05 else "indetermine",
-        })
-    return pd.DataFrame(lignes)
+    md("""
+## 1. Tests de racine unitaire par pays (ADF et KPSS)
 
+Le nombre de retards de la régression ADF est plafonné par la règle de Schwert
+en racine quatrième, et non par la valeur par défaut de statsmodels : sur des
+séries de trente-cinq points annuels, cette dernière laisse trop peu de degrés
+de liberté et rend la statistique instable.
+"""),
+    code("""
 for nom, panel in [("UEMOA", uemoa), ("Etendu", etendu)]:
     res = tests_racine_unitaire(panel)
     n_i1 = (res["ordre"] == "I(1)").sum()
     print(f"=== {nom} : credit_prive_pib ===")
     print(res.to_string(index=False))
-    print(f"-> I(1) dans {n_i1}/{len(res)} pays\\n")
+    print(f"Bilan : I(1) dans {n_i1}/{len(res)} pays\\n")
 """),
     md("""
 ## 2. Test CD de Pesaran, dépendance transversale
 
 Hypothèse nulle : absence de corrélation entre les résidus des différents pays.
-Un rejet signifie que les pays subissent des chocs communs, ce qui est attendu
-dans une union monétaire, et impose des erreurs-types groupées.
+
+Le test porte sur les **résidus d'une régression ADF individuelle**, et non sur
+la série en niveau. Appliqué à des niveaux non stationnaires, il mesurerait
+surtout la présence de tendances communes et rejetterait mécaniquement. La
+version sur niveaux est affichée à côté, uniquement pour montrer l'écart.
 """),
     code("""
-def pesaran_cd(df, variable="credit_prive_pib"):
-    \"\"\"Test CD de Pesaran (2004) de dependance transversale.\"\"\"
-    large = df.pivot(index="annee", columns="iso3", values=variable)
-    large = large.dropna(axis=1, how="all")
-    correlations, poids = [], []
-    pays = list(large.columns)
-    for i in range(len(pays)):
-        for j in range(i + 1, len(pays)):
-            paire = large[[pays[i], pays[j]]].dropna()
-            if len(paire) < 5:
-                continue
-            r = paire.iloc[:, 0].corr(paire.iloc[:, 1])
-            if np.isfinite(r):
-                correlations.append(r)
-                poids.append(len(paire))
-    correlations, poids = np.array(correlations), np.array(poids)
-    N = len(pays)
-    cd = np.sqrt(2 / (N * (N - 1))) * np.sum(np.sqrt(poids) * correlations)
-    p = 2 * stats.norm.sf(abs(cd))
-    return {"CD": float(cd), "p_value": float(p), "n_paires": len(correlations)}
-
 print("=== Test CD de Pesaran ===")
+lignes_cd = []
 for nom, panel in [("UEMOA", uemoa), ("Etendu", etendu)]:
-    res = pesaran_cd(panel)
-    verdict = "DEPENDANCE transversale" if res["p_value"] < 0.05 else "independance"
-    print(f"{nom:8s} CD={res['CD']:8.3f}  p={res['p_value']:.4f}  "
-          f"({res['n_paires']} paires)  -> {verdict}")
+    sur_residus = pesaran_cd(panel, sur_residus=True)
+    sur_niveaux = pesaran_cd(panel, sur_residus=False)
+    verdict = "DEPENDANCE transversale" if sur_residus["p_value"] < 0.05 else "independance"
+    print(f"{nom:8s} residus  CD={sur_residus['CD']:7.3f}  p={sur_residus['p_value']:.3g}  "
+          f"rho moyen={sur_residus['rho_moyen']:+.3f}  "
+          f"({sur_residus['n_paires']} paires)  {verdict}")
+    print(f"{nom:8s} niveaux  CD={sur_niveaux['CD']:7.3f}  "
+          f"rho moyen={sur_niveaux['rho_moyen']:+.3f}   (pour memoire, non retenu)")
+    lignes_cd.append({"Panel": nom, "CD_residus": round(sur_residus["CD"], 3),
+                      "p_residus": sur_residus["p_value"],
+                      "rho_moyen_residus": round(sur_residus["rho_moyen"], 3),
+                      "CD_niveaux": round(sur_niveaux["CD"], 3),
+                      "n_paires": sur_residus["n_paires"]})
+
+pd.DataFrame(lignes_cd).to_csv(FIG_MEM / "pesaran_cd.csv", index=False)
+print()
+print("La conclusion ne change pas, mais la statistique est divisee par trois environ :")
+print("la dependance est reelle, elle n'est pas aussi ecrasante que le test sur niveaux")
+print("le laissait croire.")
 """),
     md("""
 ## 3. Test de racine unitaire en panel, Im-Pesaran-Shin
 
 Hypothèse nulle : toutes les séries du panel ont une racine unitaire.
-Le test agrège les statistiques ADF individuelles.
+
+Les moments de la statistique moyenne sous l'hypothèse nulle sont **simulés**
+pour la longueur de série réellement observée et pour la procédure de sélection
+de retard effectivement employée, au lieu d'être lus dans une table tabulée
+pour un cas de figure particulier.
 """),
     code("""
-def im_pesaran_shin(df, variable="credit_prive_pib", regression="c"):
-    stats_adf = []
-    for iso3, groupe in df.groupby("iso3"):
-        serie = groupe.sort_values("annee")[variable].dropna()
-        if len(serie) < 10:
-            continue
-        try:
-            stats_adf.append(adfuller(serie, regression=regression, autolag="AIC")[0])
-        except Exception:
-            continue
-    stats_adf = np.array(stats_adf)
-    if stats_adf.size == 0:
-        return {"t_bar": np.nan, "W_tbar": np.nan, "p_value": np.nan, "N": 0}
-    # Valeurs de reference de Im, Pesaran et Shin (2003), modele a constante.
-    moyenne_theorique, ecart_theorique = -1.53, 0.81
-    N = len(stats_adf)
-    w = np.sqrt(N) * (stats_adf.mean() - moyenne_theorique) / ecart_theorique
-    return {"t_bar": float(stats_adf.mean()), "W_tbar": float(w),
-            "p_value": float(stats.norm.cdf(w)), "N": N}
+# Le cache evite de refaire la meme simulation pour chaque variable.
+cache_moments = {}
 
 print("=== Test IPS de racine unitaire en panel ===")
+lignes_ips = []
 for nom, panel in [("UEMOA", uemoa), ("Etendu", etendu)]:
     for variable in ["credit_prive_pib", "pib_croissance", "inflation_ipc",
                      "masse_monetaire_m2_pib"]:
         if variable not in panel.columns:
             continue
-        r = im_pesaran_shin(panel, variable)
+        r = im_pesaran_shin(panel, variable, cache=cache_moments)
         conclusion = "stationnaire" if r["p_value"] < 0.05 else "racine unitaire"
-        print(f"{nom:8s} {variable:24s} W={r['W_tbar']:7.3f} "
-              f"p={r['p_value']:.4f} -> {conclusion}")
+        print(f"{nom:8s} {variable:24s} t_bar={r['t_bar']:6.3f} W={r['W_tbar']:7.3f} "
+              f"p={r['p_value']:.4f}  {conclusion}")
+        lignes_ips.append({"Panel": nom, "Variable": variable,
+                           "t_bar": round(r["t_bar"], 3), "W": round(r["W_tbar"], 3),
+                           "p_value": round(r["p_value"], 4), "Conclusion": conclusion})
     print()
+
+pd.DataFrame(lignes_ips).to_csv(FIG_MEM / "im_pesaran_shin.csv", index=False)
+print("Moments simules sous l'hypothese nulle, par longueur de serie :")
+for (T, regression, _), (moyenne, ecart) in sorted(cache_moments.items()):
+    print(f"  T={T:3d}  E[t]={moyenne:6.3f}  ecart-type={ecart:5.3f}")
 """),
     md("""
 ## 4. Test de Chow, rupture structurelle en 1994
 
 La dévaluation du franc CFA de janvier 1994 est le seul choc exogène majeur de la
 période. Sur 2000-2024, il était hors échantillon ; l'extension le rend exploitable.
+
+**Réserve à porter au mémoire.** L'échantillon commençant en 1990, la sous-période
+antérieure à la rupture ne compte que quatre observations pour deux paramètres.
+Le test est calculable mais peu puissant, et le nombre d'observations de chaque
+côté figure désormais dans le tableau.
 """),
     code("""
-def chow_1994(df, variable="credit_prive_pib"):
-    resultats = []
-    for iso3, groupe in df.groupby("iso3"):
-        g = groupe.sort_values("annee").dropna(subset=[variable])
-        if len(g) < 20:
-            continue
-        y = g[variable].to_numpy()
-        t = sm.add_constant(g["annee"].to_numpy() - 1990.0)
-        avant = (g["annee"] < 1994).to_numpy()
-        if avant.sum() < 4 or (~avant).sum() < 4:
-            continue
-        sce_total = sm.OLS(y, t).fit().ssr
-        sce_1 = sm.OLS(y[avant], t[avant]).fit().ssr
-        sce_2 = sm.OLS(y[~avant], t[~avant]).fit().ssr
-        k, n = 2, len(y)
-        denom = (sce_1 + sce_2) / (n - 2 * k)
-        if denom <= 0:
-            continue
-        f = ((sce_total - (sce_1 + sce_2)) / k) / denom
-        p = stats.f.sf(f, k, n - 2 * k)
-        resultats.append({"iso3": iso3, "F": round(f, 3), "p_value": round(p, 4),
-                          "rupture": bool(p < 0.05)})
-    return pd.DataFrame(resultats)
-
 print("=== Test de Chow sur 1994, zone franc ===")
-zone_franc = etendu[etendu["zone_franc"] == 1]
-chow_zf = chow_1994(zone_franc)
+chow_zf, ecartes_zf = chow(etendu[etendu["zone_franc"] == 1])
 print(chow_zf.to_string(index=False))
-print(f"-> Rupture detectee dans {chow_zf['rupture'].sum()}/{len(chow_zf)} pays de la zone franc")
+print(f"Bilan : rupture detectee dans {chow_zf['rupture'].sum()}/{len(chow_zf)} "
+      "pays de la zone franc")
+if ecartes_zf:
+    print(f"   Pays ecartes faute d'observations avant 1994 : {', '.join(ecartes_zf)}")
 
-print("\\n=== Test de Chow sur 1994, pays a change flottant (temoin) ===")
-flottants = etendu[etendu["zone_franc"] == 0]
-chow_fl = chow_1994(flottants)
-print(chow_fl.to_string(index=False))
-print(f"-> Rupture detectee dans {chow_fl['rupture'].sum()}/{len(chow_fl)} pays flottants")
+print()
+print("=== Test de Chow sur 1994, pays hors zone franc (temoin) ===")
+hors_zone = etendu[etendu["zone_franc"] == 0].copy()
+chow_hz, ecartes_hz = chow(hors_zone)
+regimes = hors_zone.drop_duplicates("iso3").set_index("iso3")["regime_change"]
+chow_hz.insert(1, "regime", chow_hz["iso3"].map(regimes))
+print(chow_hz.to_string(index=False))
+print(f"Bilan : rupture detectee dans {chow_hz['rupture'].sum()}/{len(chow_hz)} "
+      "pays hors zone franc")
+if ecartes_hz:
+    print(f"   Pays ecartes faute d'observations avant 1994 : {', '.join(ecartes_hz)}")
+
+chow_zf.to_csv(FIG_MEM / "chow_1994_zone_franc.csv", index=False)
+chow_hz.to_csv(FIG_MEM / "chow_1994_hors_zone_franc.csv", index=False)
 """),
     md("""
-Le groupe des pays à change flottant sert de témoin : la dévaluation ne les concerne
-pas. Si des ruptures y apparaissent en proportion comparable, elles relèvent de causes
-communes plutôt que de la dévaluation elle-même.
+Le groupe hors zone franc sert de témoin : la dévaluation ne le concerne pas. Si des
+ruptures y apparaissent en proportion comparable, elles relèvent de causes communes
+plutôt que de la dévaluation elle-même.
+
+Le Cap-Vert y figure au titre de sa non-appartenance à la zone franc, mais son
+escudo est ancré à parité fixe sur l'euro : il n'appartient pas au groupe des
+changes flottants, et sa colonne `regime` le signale.
 """),
     md("## 5. Synthèse des tests"),
     code("""
@@ -427,19 +409,18 @@ synthese = {
     "Periode": "1990-2024",
     "Obs UEMOA": len(uemoa),
     "Obs etendu": len(etendu),
-    "CD Pesaran UEMOA p": round(pesaran_cd(uemoa)["p_value"], 5),
-    "CD Pesaran etendu p": round(pesaran_cd(etendu)["p_value"], 5),
+    "CD Pesaran UEMOA (residus)": round(pesaran_cd(uemoa)["CD"], 3),
+    "CD Pesaran etendu (residus)": round(pesaran_cd(etendu)["CD"], 3),
     "Chow 1994 zone franc": f"{chow_zf['rupture'].sum()}/{len(chow_zf)}",
-    "Chow 1994 flottants": f"{chow_fl['rupture'].sum()}/{len(chow_fl)}",
+    "Chow 1994 hors zone franc": f"{chow_hz['rupture'].sum()}/{len(chow_hz)}",
+    "Obs avant rupture": int(chow_zf["n_avant"].max()),
 }
 pd.Series(synthese).to_csv(FIG_MEM / "synthese_tests_statistiques.csv")
 for cle, valeur in synthese.items():
-    print(f"{cle:24s} : {valeur}")
+    print(f"{cle:30s} : {valeur}")
 """),
 ]
 
-
-# 03 - Modeles econometriques
 
 NB03 = [
     md("""
@@ -461,7 +442,11 @@ from src.data import add_lags, load_panel
 from src.models import (
     MarcheAleatoire, ArimaModel, ArdlModel, PanelFEModel, AndersonHsiaoModel,
 )
-from src.validation import evaluer_en_origine_glissante, toutes_metriques
+from src.validation import (
+    echelle_naive_panel,
+    evaluer_en_origine_glissante,
+    toutes_metriques,
+)
 
 uemoa = add_lags(load_panel("uemoa"), ["credit_prive_pib"], lags=(1, 2))
 print(f"Panel UEMOA : {len(uemoa)} obs, {uemoa.annee.min()}-{uemoa.annee.max()}")
@@ -580,14 +565,15 @@ print(f"\\n{previsions_econo['modele'].nunique()} modeles, "
 """),
     md("## 4. Métriques provisoires (comparaison complète au notebook 05)"),
     code("""
-serie_app = uemoa[uemoa.annee < 2010].sort_values(["iso3", "annee"])["credit_prive_pib"].dropna()
+# Echelle de la MASE calculee a l'interieur de chaque pays.
+echelle = echelle_naive_panel(uemoa[uemoa.annee < 2010])
 
 lignes = []
 for nom, groupe in previsions_econo.groupby("modele"):
     g = groupe.dropna(subset=["reel", "prevu"])
     if len(g) < 5:
         continue
-    m = toutes_metriques(g["reel"], g["prevu"], serie_app)
+    m = toutes_metriques(g["reel"], g["prevu"], echelle)
     lignes.append({"Modele": nom, **{k: round(v, 3) for k, v in m.items()}, "N": len(g)})
 
 tableau = pd.DataFrame(lignes).sort_values("RMSE").reset_index(drop=True)
@@ -635,25 +621,29 @@ restreintes aux pays UEMOA pour être comparables aux modèles économétriques.
     code(PREAMBULE + """
 import shap
 
+from src.config import FEATURES_DEFAUT
 from src.data import UEMOA, add_lags, load_panel
 from src.models import ElasticNetModel, RandomForestModel, XGBoostModel, LightGBMModel
 from src.validation import evaluer_en_origine_glissante
 
+# Le regime de change et son codage numerique sont poses par load_panel.
 etendu = add_lags(load_panel("etendu"), ["credit_prive_pib"], lags=(1,))
-etendu["regime_code"] = etendu["regime_change"].map({"UEMOA": 0, "CEMAC": 1, "flottant": 2})
 
-FEATURES = [
-    "credit_prive_pib_L1", "pib_croissance", "inflation_ipc",
-    "masse_monetaire_m2_pib", "ouverture_commerciale", "ide_pib",
-    "urbanisation", "fbcf_pib", "conso_menages_pib", "regime_code", "annee",
-]
-FEATURES = [f for f in FEATURES if f in etendu.columns]
+FEATURES = [f for f in FEATURES_DEFAUT if f in etendu.columns]
 
 exploitable = etendu.dropna(subset=FEATURES + ["credit_prive_pib"])
 print(f"{len(FEATURES)} variables explicatives")
 print(f"{len(etendu)} observations, dont {len(exploitable)} completes")
-print(f"Phase 2 : 152 observations d'entrainement -> phase 3 : "
+print(f"Phase 2 : 152 observations d'entrainement, phase 3 : "
       f"{len(exploitable[exploitable.annee <= 2009])}")
+print()
+print("Observations completes par regime de change :")
+print(exploitable.groupby("regime_change").size().to_string())
+"""),
+    md("""
+Le Cap-Vert n'a **aucune observation complète** : au moins une variable
+explicative lui manque chaque année. Ses prévisions ne reposent donc que sur
+des valeurs médianes de substitution, ce que la section 5 quantifie.
 """),
     md("## 1. Évaluation en origine glissante"),
     code("""
@@ -714,44 +704,70 @@ print(f"\\nPart de credit_prive_pib_L1 : {part_persistance}%")
 print("Si cette part reste dominante, la persistance est bien la structure")
 print("principale du phenomene, c'est un resultat, pas un defaut du modele.")
 """),
-    md("## 3. Décomposition SHAP par régime de change"),
+    md("""
+## 3. Décomposition SHAP par régime de change
+
+**Point de méthode.** Appliquer un modèle unique à trois sous-échantillons ne
+renseigne pas sur la stabilité des déterminants : les importances obtenues sont
+proches par construction, puisque ce sont les mêmes arbres qui les produisent.
+Un modèle est donc **estimé séparément sur chaque régime**, et la comparaison
+porte sur ces trois modèles indépendants.
+
+La décomposition du modèle global est conservée à côté, uniquement pour montrer
+ce que la première méthode aurait laissé croire.
+"""),
     code("""
-for regime in ["UEMOA", "CEMAC", "flottant"]:
+REGIMES_ETUDIES = ["UEMOA", "CEMAC", "flottant"]
+MIN_OBS_REGIME = 50
+
+# a) Modeles estimes separement sur chaque regime.
+importances_propres = {}
+for regime in REGIMES_ETUDIES:
     sous = entrainement[entrainement.regime_change == regime]
-    if len(sous) < 30:
-        print(f"  {regime} : {len(sous)} obs, insuffisant")
+    if len(sous) < MIN_OBS_REGIME:
+        print(f"  {regime} : {len(sous)} obs, insuffisant pour une estimation separee")
         continue
-    valeurs = explainer.shap_values(sous[FEATURES])
-    shap.summary_plot(valeurs, sous[FEATURES], plot_type="bar",
-                      show=False, max_display=len(FEATURES))
-    plt.title(f"Importance SHAP, Random Forest, {regime} (n={len(sous)})")
+    modele_regime = RandomForestModel(features=FEATURES).fit(sous)
+    v = shap.TreeExplainer(modele_regime._estimateur).shap_values(sous[FEATURES])
+    imp = pd.Series(np.abs(v).mean(axis=0), index=FEATURES)
+    importances_propres[regime] = (100 * imp / imp.sum()).round(1)
+
+    shap.summary_plot(v, sous[FEATURES], plot_type="bar", show=False,
+                      max_display=len(FEATURES))
+    plt.title(f"Importance SHAP, modele propre au regime {regime} (n={len(sous)})")
     plt.tight_layout()
     plt.savefig(FIG / f"shap_rf_{regime.lower()}.png", dpi=300)
     plt.close()
-    print(f"  SHAP {regime} : {len(sous)} observations")
-"""),
-    code("""
-# Tableau comparatif des importances par regime.
-comparaison = {}
-for regime in ["UEMOA", "CEMAC", "flottant"]:
+    print(f"  Modele estime sur {regime} : {len(sous)} observations")
+
+# b) Modele global applique aux memes sous-echantillons, pour comparaison.
+importances_globales = {}
+for regime in importances_propres:
     sous = entrainement[entrainement.regime_change == regime]
-    if len(sous) < 30:
-        continue
     v = explainer.shap_values(sous[FEATURES])
     imp = pd.Series(np.abs(v).mean(axis=0), index=FEATURES)
-    comparaison[regime] = (100 * imp / imp.sum()).round(1)
+    importances_globales[regime] = (100 * imp / imp.sum()).round(1)
+"""),
+    code("""
+tableau_propres = pd.DataFrame(importances_propres)
+tableau_propres = tableau_propres.sort_values(by=list(tableau_propres)[0], ascending=False)
+print("=== Importance SHAP, un modele estime par regime (% du total) ===")
+print(tableau_propres.to_string())
+tableau_propres.to_csv(FIG_MEM / "shap_par_regime.csv")
 
-tableau_regimes = pd.DataFrame(comparaison).sort_values(
-    by=list(comparaison)[0], ascending=False
-)
-print("=== Importance SHAP par regime de change (% du total) ===")
-print(tableau_regimes.to_string())
-tableau_regimes.to_csv(FIG_MEM / "shap_par_regime.csv")
+print()
+print("=== Pour comparaison : modele global applique aux memes sous-echantillons ===")
+print(pd.DataFrame(importances_globales).loc[tableau_propres.index].to_string())
+pd.DataFrame(importances_globales).to_csv(FIG_MEM / "shap_par_regime_modele_global.csv")
+
+ecart = (tableau_propres.max(axis=1) - tableau_propres.min(axis=1)).sort_values(ascending=False)
+print()
+print("Amplitude entre regimes, modeles estimes separement (points de pourcentage) :")
+print(ecart.head(5).to_string())
 """),
     md("## 4. Beeswarm, Random Forest"),
     code("""
-shap.summary_plot(valeurs if False else explainer.shap_values(X), X,
-                  show=False, max_display=len(FEATURES))
+shap.summary_plot(valeurs, X, show=False, max_display=len(FEATURES))
 plt.title("SHAP beeswarm, Random Forest, panel etendu")
 plt.tight_layout()
 plt.savefig(FIG / "shap_rf_beeswarm.png", dpi=300)
@@ -759,21 +775,84 @@ plt.close()
 print("Beeswarm enregistre.")
 """),
     md("""
-## 5. Synthèse
+## 5. Domaine de validité des modèles
+
+Deux diagnostics conditionnent la lecture des résultats par régime de change.
+
+Le premier est le **plafond d'extrapolation**. Un ensemble d'arbres prédit une
+moyenne de valeurs observées dans ses feuilles : il ne peut donc jamais sortir
+de l'intervalle de la cible d'apprentissage. Un pays dont le crédit dépasse tout
+ce que le panel contient sera systématiquement sous-prédit, quelle que soit la
+qualité du modèle.
+
+Le second est la **complétude des variables explicatives** sur les lignes à
+prédire. Une ligne incomplète est complétée par les médianes d'apprentissage :
+la prévision porte alors sur un pays fictif, proche de la médiane du panel.
+"""),
+    code("""
+etendu_test = etendu[etendu.annee >= 2010]
+observe_max = etendu_test["credit_prive_pib"].max()
+
+print("=== Plafond d'extrapolation, panel etendu ===")
+print(f"Maximum observe sur la periode de test : {observe_max:.1f} % du PIB")
+lignes_plafond = []
+for nom, groupe in previsions_ml[previsions_ml.panel == "Etendu"].groupby("modele"):
+    lignes_plafond.append({
+        "Modele": nom,
+        "Prevision maximale": round(groupe["prevu"].max(), 1),
+        "Reel maximal": round(groupe["reel"].max(), 1),
+        "Ecart au sommet": round(groupe["reel"].max() - groupe["prevu"].max(), 1),
+    })
+plafond = pd.DataFrame(lignes_plafond).sort_values("Prevision maximale")
+print(plafond.to_string(index=False))
+plafond.to_csv(FIG_MEM / "plafond_extrapolation.csv", index=False)
+print()
+print("Les trois methodes a base d'arbres ne depassent jamais un plafond situe bien")
+print("au-dessous du maximum observe. La regression penalisee, lineaire, l'atteint.")
+"""),
+    code("""
+print("=== Part des lignes de test completees par des medianes ===")
+incompletes = etendu_test[FEATURES].isna().any(axis=1)
+detail = (
+    pd.DataFrame({"regime": etendu_test["regime_change"],
+                  "iso3": etendu_test["iso3"],
+                  "incomplete": incompletes})
+    .groupby("regime")["incomplete"]
+    .agg(["mean", "size"])
+)
+detail.columns = ["part_incompletes", "n_lignes"]
+detail["part_incompletes"] = (100 * detail["part_incompletes"]).round(1)
+print(detail.to_string())
+
+par_pays = (
+    pd.DataFrame({"iso3": etendu_test["iso3"], "incomplete": incompletes})
+    .groupby("iso3")["incomplete"].mean().mul(100).round(1).sort_values(ascending=False)
+)
+print()
+print("Pays dont plus de la moitie des lignes de test sont incompletes :")
+print(par_pays[par_pays > 50].to_string())
+detail.to_csv(FIG_MEM / "completude_lignes_test.csv")
+"""),
+    md("""
+## 6. Synthèse
 
 Le point à vérifier est la hiérarchie des variables. En phase 2, sur 152 observations,
 `credit_L1` écrasait tout : c'est le comportement attendu d'un arbre entraîné sur un
 échantillon trop court, qui n'apprend que la persistance.
 
-Si l'élargissement à ~500 observations d'entraînement fait remonter les variables
+Si l'élargissement à environ 500 observations d'entraînement fait remonter les variables
 macroéconomiques, l'objectif est atteint. Si `credit_L1` domine toujours, la conclusion
-est que la persistance est la structure dominante du crédit bancaire dans la zone, ce qui doit alors être énoncé comme résultat, et confronté à la performance de la
-marche aléatoire au notebook 05.
+est que la persistance est la structure dominante du crédit bancaire dans la zone, ce qui
+doit alors être énoncé comme résultat, et confronté à la performance de la marche
+aléatoire au notebook 05.
+
+Les deux diagnostics de la section 5 commandent, eux, la lecture de toute comparaison
+entre régimes de change : un écart de performance entre groupes de pays peut refléter
+le régime, mais aussi le seul fait qu'un pays sorte du domaine d'apprentissage des
+modèles. Le notebook 05 tranche entre les deux.
 """),
 ]
 
-
-# 05 - Comparaison finale
 
 NB05 = [
     md("""
@@ -783,15 +862,23 @@ Tous les modèles ont été évalués sur les mêmes quinze origines glissantes,
 la même interface. Ce notebook les compare et teste la **significativité** des
 écarts, ce qui manquait à la phase 2.
 
-Trois sorties destinées au chapitre 4 :
+Quatre sorties destinées au chapitre 4 :
 
-1. Le tableau comparatif avec intervalles de confiance bootstrap
-2. Les tests de Diebold-Mariano contre la marche aléatoire
-3. La figure de comparaison avec barres d'erreur
+1. Les tableaux comparatifs avec intervalles de confiance bootstrap, un par périmètre
+2. Les tests de Diebold-Mariano contre la marche aléatoire, **un par périmètre également**
+3. L'analyse des performances par régime de change
+4. La comparaison entre prévision conditionnelle et prévision strictement ex ante
 """),
     code(PREAMBULE + """
-from src.data import load_panel
-from src.validation import bootstrap_blocs_ic, diebold_mariano, rmse, toutes_metriques
+from src.data import UEMOA, add_lags, decaler_exogenes, load_panel
+from src.validation import (
+    bootstrap_annees_ic,
+    diebold_mariano,
+    echelle_naive_panel,
+    rmse,
+    tableau_comparatif,
+    tests_dm_contre_reference,
+)
 
 econo = pd.read_csv("../data/previsions_econometriques.csv")
 ml = pd.read_csv("../data/previsions_ml.csv")
@@ -804,7 +891,7 @@ print()
 print(toutes.groupby("modele").size().sort_values(ascending=False).to_string())
 """),
     md("""
-## 1. Deux tableaux, et non un seul
+## 1. Deux périmètres, deux tableaux, deux séries de tests
 
 **Point méthodologique décisif.** ARIMA et ARDL sont estimés sur le Bénin seul :
 ils produisent 15 prévisions. Les modèles de panel et de machine learning en
@@ -812,45 +899,33 @@ produisent 120, sur les 8 pays de l'UEMOA. Leurs RMSE **ne sont pas comparables*
 un RMSE calculé sur un seul pays et un RMSE calculé sur huit pays hétérogènes ne
 mesurent pas la même chose.
 
-Deux tableaux sont donc produits :
+Deux périmètres sont donc traités séparément, **de bout en bout** :
 
-- **Tableau A, périmètre Bénin.** Tous les modèles restreints aux mêmes 15
-  observations. C'est la seule comparaison strictement valide, et celle à citer
-  dans le mémoire.
-- **Tableau B, périmètre UEMOA.** Les modèles capables de couvrir les 8 pays.
-  ARIMA et ARDL en sont absents par construction.
+- **Périmètre Bénin.** Tous les modèles restreints aux mêmes 15 observations.
+  C'est la seule comparaison strictement valide, et celle à citer dans le mémoire.
+- **Périmètre UEMOA.** Les modèles capables de couvrir les 8 pays. ARIMA et ARDL
+  en sont absents par construction.
+
+La distinction vaut pour les métriques **et pour les tests**. Confronter un RMSE
+béninois à une p-valeur calculée sur huit pays reviendrait à reproduire, au stade
+du test, l'erreur que la séparation des tableaux avait pour objet de corriger.
 """),
     code("""
 uemoa = load_panel("uemoa")
-serie_app = uemoa[uemoa.annee < 2010].sort_values(["iso3", "annee"])["credit_prive_pib"].dropna()
-serie_app_ben = uemoa[(uemoa.annee < 2010) & (uemoa.iso3 == "BEN")].sort_values("annee")["credit_prive_pib"].dropna()
+apprentissage = uemoa[uemoa.annee < 2010]
+# Echelle de la MASE calculee a l'interieur de chaque pays : concatener les
+# series nationales ferait passer un changement de pays pour une variation.
+echelle_uemoa = echelle_naive_panel(apprentissage)
+echelle_benin = echelle_naive_panel(apprentissage[apprentissage.iso3 == "BEN"])
+print(f"Echelle MASE, panel UEMOA : {echelle_uemoa:.3f}")
+print(f"Echelle MASE, Benin seul  : {echelle_benin:.3f}")
 
-
-def construire_tableau(donnees, serie_reference, n_min=10, taille_bloc=8):
-    lignes = []
-    for nom, groupe in donnees.groupby("modele"):
-        y, p = groupe["reel"].to_numpy(), groupe["prevu"].to_numpy()
-        if len(y) < n_min:
-            continue
-        m = toutes_metriques(y, p, serie_reference)
-        bloc = min(taille_bloc, max(2, len(y) // 3))
-        bas, haut = bootstrap_blocs_ic(y, p, rmse, taille_bloc=bloc,
-                                       n_boot=1000, seed=42)
-        lignes.append({
-            "Modele": nom,
-            **{k: round(v, 3) for k, v in m.items()},
-            "RMSE_IC_bas": round(bas, 3),
-            "RMSE_IC_haut": round(haut, 3),
-            "N": len(groupe),
-        })
-    return pd.DataFrame(lignes).sort_values("RMSE").reset_index(drop=True)
-
-
+print()
 print("=" * 78)
 print("TABLEAU A, perimetre BENIN (comparaison stricte, memes observations)")
 print("=" * 78)
 benin = toutes[toutes.iso3 == "BEN"]
-tableau_benin = construire_tableau(benin, serie_app_ben, n_min=5, taille_bloc=4)
+tableau_benin = tableau_comparatif(benin, echelle_benin, n_min=5, taille_bloc=4)
 print(tableau_benin.to_string(index=False))
 tableau_benin.to_csv(FIG_MEM / "tableau_comparatif_benin.csv", index=False)
 
@@ -859,7 +934,7 @@ print("=" * 78)
 print("TABLEAU B, perimetre UEMOA, 8 pays (ARIMA et ARDL exclus par construction)")
 print("=" * 78)
 panel_complet = toutes[toutes.groupby("modele")["iso3"].transform("nunique") > 1]
-tableau_uemoa = construire_tableau(panel_complet, serie_app)
+tableau_uemoa = tableau_comparatif(panel_complet, echelle_uemoa)
 print(tableau_uemoa.to_string(index=False))
 tableau_uemoa.to_csv(FIG_MEM / "tableau_comparatif_uemoa.csv", index=False)
 
@@ -876,57 +951,72 @@ une simple marche aléatoire n'apporte rien, quel que soit son RMSE.
 Ce tableau doit être publié tel quel, y compris si la plupart des modèles ressortent
 en « non distinguable ». Une conclusion honnête sur l'absence d'écart significatif
 vaut mieux qu'un classement par RMSE que rien n'étaye.
+
+Sur le périmètre UEMOA, deux versions du test sont produites. La version **empilée**
+traite les 120 couples pays-année comme indépendants ; la version **agrégée** moyenne
+d'abord le différentiel de perte sur les pays de chaque année, ce qui neutralise la
+dépendance transversale que le test CD de Pesaran met en évidence sur ce panel. C'est
+la version agrégée qui fonde le verdict.
 """),
     code("""
-# Le test porte sur les observations COMMUNES aux deux modeles compares :
-# ARIMA et ARDL sont ainsi confrontes a la naive sur les memes 15 points.
-reference = toutes[toutes.modele == "Marche aleatoire"].set_index(["iso3", "annee"])
+print("=" * 78)
+print("TESTS SUR LE PERIMETRE BENIN (15 observations, un seul pays)")
+print("=" * 78)
+dm_benin = tests_dm_contre_reference(benin)
+print(dm_benin[["Modele", "DM_empile", "p_empile", "Verdict", "N_obs"]].to_string(index=False))
+dm_benin.to_csv(FIG_MEM / "diebold_mariano_benin.csv", index=False)
 
-tests = []
-for nom, groupe in toutes.groupby("modele"):
-    if nom == "Marche aleatoire":
-        continue
-    g = groupe.set_index(["iso3", "annee"])
-    commun = g.index.intersection(reference.index)
-    if len(commun) < 10:
-        continue
-    e_modele = (g.loc[commun, "reel"] - g.loc[commun, "prevu"]).to_numpy()
-    e_naif = (reference.loc[commun, "reel"] - reference.loc[commun, "prevu"]).to_numpy()
-    stat, p = diebold_mariano(e_modele, e_naif)
-    if np.isnan(stat):
-        verdict = "indetermine"
-    elif p < 0.05 and stat < 0:
-        verdict = "bat la naive"
-    elif p < 0.05 and stat > 0:
-        verdict = "battu par la naive"
-    else:
-        verdict = "non distinguable"
-    tests.append({"Modele": nom, "DM": round(stat, 3), "p_value": round(p, 4),
-                  "Verdict": verdict, "N_communes": len(commun)})
+def compter(table):
+    return (
+        int((table.Verdict == "bat la naive").sum()),
+        int((table.Verdict == "non distinguable").sum()),
+        int((table.Verdict == "battu par la naive").sum()),
+    )
 
-dm = pd.DataFrame(tests).sort_values("DM").reset_index(drop=True)
-print(dm.to_string(index=False))
-dm.to_csv(FIG_MEM / "diebold_mariano_vs_naive.csv", index=False)
+bat, egal, battu = compter(dm_benin)
+print(f"\\nBattent la naive : {bat}   Non distinguables : {egal}   Battus : {battu}")
+"""),
+    code("""
+print("=" * 78)
+print("TESTS SUR LE PERIMETRE UEMOA (120 observations, 8 pays)")
+print("=" * 78)
+dm_uemoa = tests_dm_contre_reference(panel_complet)
+print(dm_uemoa.to_string(index=False))
+dm_uemoa.to_csv(FIG_MEM / "diebold_mariano_uemoa.csv", index=False)
 
+bat_u, egal_u, battu_u = compter(dm_uemoa)
+print(f"\\nBattent la naive : {bat_u}   Non distinguables : {egal_u}   Battus : {battu_u}")
 print()
-print(f"Battent la naive     : {(dm.Verdict == 'bat la naive').sum()}")
-print(f"Non distinguables    : {(dm.Verdict == 'non distinguable').sum()}")
-print(f"Battus par la naive  : {(dm.Verdict == 'battu par la naive').sum()}")
+print("Ecart entre les deux versions du test, en p-valeur :")
+comparaison_tests = dm_uemoa[["Modele", "p_empile", "p_agrege"]].copy()
+comparaison_tests["rapport"] = (comparaison_tests.p_agrege / comparaison_tests.p_empile).round(1)
+print(comparaison_tests.to_string(index=False))
+print()
+print("Le test empile conclut plus souvent au rejet : ignorer la dependance")
+print("transversale revient a se croire en possession de 120 observations")
+print("independantes alors que le panel n'en fournit que quinze de vraiment telles.")
+"""),
+    md("""
+**Lecture.** Sur le périmètre Bénin comme sur le périmètre UEMOA, aucune statistique
+de Diebold-Mariano n'est négative et significative : aucun modèle ne bat la prévision
+naïve. Les deux périmètres diffèrent en revanche sur le nombre de modèles
+significativement **battus** par elle, ce qui est attendu, puisqu'ils ne portent ni
+sur le même nombre d'observations ni sur la même population de pays.
 """),
     md("## 3. Comparaison des deux meilleurs modèles entre eux"),
     code("""
 deux = tableau.nsmallest(2, "RMSE")["Modele"].tolist()
-a = toutes[toutes.modele == deux[0]].set_index(["iso3", "annee"])
-b = toutes[toutes.modele == deux[1]].set_index(["iso3", "annee"])
+a = benin[benin.modele == deux[0]].set_index(["iso3", "annee"])
+b = benin[benin.modele == deux[1]].set_index(["iso3", "annee"])
 commun = a.index.intersection(b.index)
 
 stat, p = diebold_mariano(
     (a.loc[commun, "reel"] - a.loc[commun, "prevu"]).to_numpy(),
     (b.loc[commun, "reel"] - b.loc[commun, "prevu"]).to_numpy(),
 )
-print(f"{deux[0]} contre {deux[1]}  ({len(commun)} observations communes)")
+print(f"{deux[0]} contre {deux[1]}, perimetre Benin ({len(commun)} observations)")
 print(f"  DM = {stat:.3f}, p = {p:.4f}")
-print("  ->", "ecart SIGNIFICATIF" if p < 0.05 else "ecart NON significatif")
+print(" ", "ecart SIGNIFICATIF" if p < 0.05 else "ecart NON significatif")
 """),
     md("## 4. Figure de comparaison avec barres d'erreur"),
     code("""
@@ -941,7 +1031,7 @@ ax.set_yticks(y_pos)
 ax.set_yticklabels(t["Modele"])
 ax.invert_yaxis()
 ax.set_xlabel("RMSE en origine glissante (intervalle de confiance a 95%)")
-ax.set_title("Comparaison des modeles, quinze origines, 2010-2024")
+ax.set_title("Comparaison des modeles, perimetre Benin, quinze origines, 2010-2024")
 ax.grid(alpha=0.3, axis="x")
 fig.savefig(FIG_MEM / "comparaison_9_modeles_ic.png", dpi=300)
 plt.show()
@@ -949,42 +1039,271 @@ plt.show()
 print("En rouge : la marche aleatoire. Tout modele dont l'intervalle de confiance")
 print("recouvre le sien n'est pas significativement meilleur.")
 """),
-    md("## 5. Performance par régime de change"),
+    md("""
+## 5. Performance par régime de change
+
+Le panel étendu autorise une comparaison inaccessible sur le périmètre restreint.
+Elle demande trois précautions, faute desquelles la conclusion s'inverse.
+
+**Première précaution, le niveau.** Le ratio de crédit va de 3 % du PIB en Sierra
+Leone à près de 60 % au Cap-Vert. Un RMSE agrégé sur des pays d'échelles aussi
+différentes n'est pas interprétable : le MAPE figure donc systématiquement à côté.
+
+**Deuxième précaution, le classement.** Le Cap-Vert n'est pas un pays à change
+flottant. Son escudo est ancré à parité fixe sur l'euro. Il constitue son propre
+groupe et ne peut servir à mesurer l'effet d'un régime flottant.
+
+**Troisième précaution, le domaine de validité.** Le notebook 04 établit que les
+modèles à base d'arbres plafonnent bien au-dessous du maximum observé, et que le
+Cap-Vert n'a aucune observation complète. Le détail par pays est donc affiché.
+"""),
     code("""
 ml_etendu = pd.read_csv("../data/previsions_ml.csv")
 ml_etendu = ml_etendu[ml_etendu.panel == "Etendu"].dropna(subset=["reel", "prevu"])
 
-from src.data import regime_de_change
-ml_etendu["regime"] = ml_etendu["iso3"].map(regime_de_change)
+etendu = load_panel("etendu")
+regimes = etendu.drop_duplicates("iso3").set_index("iso3")["regime_change"]
+ml_etendu["regime"] = ml_etendu["iso3"].map(regimes)
+ml_etendu["ape"] = (ml_etendu.reel - ml_etendu.prevu).abs() / ml_etendu.reel.abs() * 100
 
-lignes = []
-for (modele, regime), g in ml_etendu.groupby(["modele", "regime"]):
-    if len(g) < 20:
-        continue
-    lignes.append({"Modele": modele, "Regime": regime,
-                   "RMSE": round(rmse(g["reel"], g["prevu"]), 3), "N": len(g)})
+def par_regime(donnees, colonne):
+    lignes = []
+    for (modele, regime), g in donnees.groupby(["modele", "regime"]):
+        lignes.append({"Modele": modele, "Regime": regime,
+                       "RMSE": round(rmse(g["reel"], g["prevu"]), 3),
+                       "MAPE": round(g["ape"].mean(), 2), "N": len(g)})
+    return pd.DataFrame(lignes).pivot(index="Modele", columns="Regime", values=colonne)
 
-par_regime = pd.DataFrame(lignes).pivot(index="Modele", columns="Regime", values="RMSE")
 print("=== RMSE par regime de change (modeles ML, panel etendu) ===")
-print(par_regime.to_string())
-par_regime.to_csv(FIG_MEM / "rmse_par_regime.csv")
+rmse_regime = par_regime(ml_etendu, "RMSE")
+print(rmse_regime.to_string())
+print()
+print("=== MAPE par regime de change, en pourcentage ===")
+mape_regime = par_regime(ml_etendu, "MAPE")
+print(mape_regime.to_string())
+print()
+print("Effectifs :", ml_etendu.groupby("regime").size().to_dict())
+
+rmse_regime.to_csv(FIG_MEM / "rmse_par_regime.csv")
+mape_regime.to_csv(FIG_MEM / "mape_par_regime.csv")
+"""),
+    code("""
+# Detail par pays : un RMSE de groupe peut etre porte par un seul pays.
+detail = []
+for (iso3, modele), g in ml_etendu.groupby(["iso3", "modele"]):
+    detail.append({"iso3": iso3, "regime": regimes[iso3], "Modele": modele,
+                   "RMSE": round(rmse(g["reel"], g["prevu"]), 2),
+                   "MAPE": round(g["ape"].mean(), 1),
+                   "niveau_moyen": round(g["reel"].mean(), 1)})
+detail = pd.DataFrame(detail)
+rf_detail = detail[detail.Modele == "Random Forest"].sort_values("RMSE", ascending=False)
+print("=== Random Forest, RMSE par pays, du plus mal predit au mieux predit ===")
+print(rf_detail[["iso3", "regime", "niveau_moyen", "RMSE", "MAPE"]].to_string(index=False))
+detail.to_csv(FIG_MEM / "rmse_par_pays.csv", index=False)
+"""),
+    code("""
+# Ce que donnait le classement anterieur, qui rangeait le Cap-Vert parmi les
+# pays a change flottant, compare au classement corrige.
+print("=== Effet du classement du Cap-Vert sur la comparaison entre regimes ===")
+ancien_classement = ml_etendu.copy()
+ancien_classement["regime"] = ancien_classement["regime"].replace(
+    {"ancrage fixe": "flottant"}
+)
+avant = par_regime(ancien_classement, "RMSE")[["CEMAC", "UEMOA", "flottant"]]
+apres = par_regime(ml_etendu, "RMSE")[["CEMAC", "UEMOA", "flottant"]]
+
+print("RMSE avec le Cap-Vert range parmi les flottants (classement anterieur) :")
+print(avant.to_string())
+print()
+print("RMSE avec le Cap-Vert dans son propre groupe (classement corrige) :")
+print(apres.to_string())
+print()
+rapport_avant = (avant["flottant"] / avant[["CEMAC", "UEMOA"]].mean(axis=1)).round(2)
+rapport_apres = (apres["flottant"] / apres[["CEMAC", "UEMOA"]].mean(axis=1)).round(2)
+comparatif = pd.DataFrame({"rapport avant": rapport_avant, "rapport apres": rapport_apres})
+print("Rapport entre le RMSE des flottants et celui des deux unions monetaires :")
+print(comparatif.to_string())
+print()
+print("Un seul pays deplace fait passer ce rapport d'environ sept a environ un.")
+print("L'ecart de performance attribuable au regime de change disparait : les pays a")
+print("change flottant sont predits aussi bien que ceux de la zone franc, et mieux")
+print("que ceux de la CEMAC sur trois modeles sur quatre.")
+"""),
+    code("""
+# Confirmation par le modele lineaire, qui lui sait extrapoler.
+print("=== Ecart entre modele lineaire et modeles a base d'arbres, Cap-Vert ===")
+cpv = ml_etendu[ml_etendu.iso3 == "CPV"]
+apercu = cpv.groupby("modele").agg(
+    reel_moyen=("reel", "mean"),
+    prevu_moyen=("prevu", "mean"),
+    RMSE=("reel", lambda s: np.nan),
+).round(1)
+apercu["RMSE"] = [round(rmse(g["reel"], g["prevu"]), 2)
+                  for _, g in cpv.groupby("modele")]
+print(apercu.to_string())
+print()
+print("Si l'ecart tenait a la volatilite du regime de change, il frapperait aussi la")
+print("regression penalisee. Il ne la frappe pas : c'est un defaut d'extrapolation")
+print("des methodes a base d'arbres, pas une propriete du regime monetaire.")
+"""),
+    code("""
+# Volatilite effective du credit par regime, sur variations annuelles.
+etendu_tri = etendu.sort_values(["iso3", "annee"]).copy()
+etendu_tri["variation"] = etendu_tri.groupby("iso3")["credit_prive_pib"].diff()
+volatilite = etendu_tri.groupby("regime_change").agg(
+    niveau_moyen=("credit_prive_pib", "mean"),
+    dispersion_niveau=("credit_prive_pib", "std"),
+    volatilite_variations=("variation", "std"),
+).round(2)
+print("=== Niveau et volatilite du credit par regime ===")
+print(volatilite.to_string())
+volatilite.to_csv(FIG_MEM / "volatilite_par_regime.csv")
+print()
+print("La dispersion des niveaux et la volatilite des variations annuelles sont deux")
+print("grandeurs distinctes. C'est la seconde qui gouverne la difficulte de prevision")
+print("a un an, et elle ne classe pas les regimes dans le meme ordre que la premiere.")
 """),
     md("""
-## 6. Synthèse
+## 6. Prévision conditionnelle et prévision ex ante
 
-Trois questions à trancher pour le chapitre 4 :
+Les modèles reçoivent par défaut les variables explicatives **datées de l'année
+prédite**. Prédire le crédit de 2020 en connaissant la croissance et l'inflation de
+2020 n'est pas une prévision au sens strict : c'est une prévision conditionnelle,
+qui suppose connu ce qui ne l'est pas encore.
+
+Cette convention avantage tous les modèles face à la marche aléatoire, qui ne
+dispose, elle, que du passé. Le tableau ci-dessous mesure cet avantage en rejouant
+l'intégralité du protocole avec des explicatives retardées d'un an.
+"""),
+    code("""
+from src.models import (
+    AndersonHsiaoModel, ArdlModel, ArimaModel, ElasticNetModel, LightGBMModel,
+    MarcheAleatoire, PanelFEModel, RandomForestModel, XGBoostModel,
+)
+from src.config import EXOG_ARDL_DEFAUT, FEATURES_DEFAUT
+from src.validation import evaluer_en_origine_glissante
+
+uemoa_lags = add_lags(load_panel("uemoa"), ["credit_prive_pib"], lags=(1, 2))
+exog_panel = ["credit_prive_pib_L1", "pib_croissance", "inflation_ipc",
+              "masse_monetaire_m2_pib", "ouverture_commerciale", "ide_pib"]
+exog_ah = [c for c in exog_panel if c != "credit_prive_pib_L1"]
+
+uemoa_ex, exog_panel_ex = decaler_exogenes(uemoa_lags, exog_panel)
+_, exog_ah_ex = decaler_exogenes(uemoa_lags, exog_ah)
+uemoa_ex, exog_ardl_ex = decaler_exogenes(uemoa_ex, list(EXOG_ARDL_DEFAUT))
+
+variantes = {
+    "Panel FE": (PanelFEModel(exog=exog_panel), PanelFEModel(exog=exog_panel_ex)),
+    "Anderson-Hsiao IV": (AndersonHsiaoModel(exog=exog_ah),
+                          AndersonHsiaoModel(exog=exog_ah_ex)),
+    "ARDL": (ArdlModel(pays_cible="BEN", exog=list(EXOG_ARDL_DEFAUT)),
+             ArdlModel(pays_cible="BEN", exog=list(EXOG_ARDL_DEFAUT), conditionnel=False)),
+    "ARIMA": (ArimaModel(pays_cible="BEN"), ArimaModel(pays_cible="BEN")),
+}
+
+reference_ex = evaluer_en_origine_glissante(MarcheAleatoire(), uemoa_ex)
+print("Reference naive prete :", len(reference_ex), "previsions")
+"""),
+    code("""
+def confronter(previsions, reference):
+    g = previsions.set_index(["iso3", "annee"]).sort_index()
+    r = reference.set_index(["iso3", "annee"]).sort_index()
+    commun = g.index.intersection(r.index)
+    g, r = g.loc[commun], r.loc[commun]
+    valide = g["prevu"].notna()
+    g, r = g[valide], r[valide]
+    stat, p = diebold_mariano((g.reel - g.prevu).to_numpy(), (r.reel - r.prevu).to_numpy())
+    return round(rmse(g.reel, g.prevu), 3), round(stat, 3), round(p, 4), len(g)
+
+lignes_ex = []
+for nom, (conditionnel, ex_ante) in variantes.items():
+    for libelle, modele, donnees in [
+        ("conditionnelle", conditionnel, uemoa_ex),
+        ("ex ante", ex_ante, uemoa_ex),
+    ]:
+        try:
+            prev = evaluer_en_origine_glissante(modele, donnees)
+        except Exception as exc:
+            print(f"ECHEC {nom} {libelle} : {exc}")
+            continue
+        r, stat, p, n = confronter(prev, reference_ex)
+        lignes_ex.append({"Modele": nom, "Protocole": libelle, "RMSE": r,
+                          "DM": stat, "p_value": p, "N": n})
+        print(f"OK    {nom:20s} {libelle:15s} RMSE={r:6.3f}  p={p:.4f}")
+"""),
+    code("""
+etendu_lags = add_lags(load_panel("etendu"), ["credit_prive_pib"], lags=(1,))
+features = [f for f in FEATURES_DEFAUT if f in etendu_lags.columns]
+etendu_ex, features_ex = decaler_exogenes(etendu_lags, features)
+reference_etendu = evaluer_en_origine_glissante(MarcheAleatoire(), etendu_ex)
+
+for classe in [ElasticNetModel, RandomForestModel, XGBoostModel, LightGBMModel]:
+    for libelle, colonnes in [("conditionnelle", features), ("ex ante", features_ex)]:
+        modele = classe(features=colonnes)
+        try:
+            prev = evaluer_en_origine_glissante(modele, etendu_ex)
+        except Exception as exc:
+            print(f"ECHEC {modele.name} {libelle} : {exc}")
+            continue
+        prev = prev[prev.iso3.isin(UEMOA)]
+        r, stat, p, n = confronter(prev, reference_etendu[reference_etendu.iso3.isin(UEMOA)])
+        lignes_ex.append({"Modele": modele.name, "Protocole": libelle, "RMSE": r,
+                          "DM": stat, "p_value": p, "N": n})
+        print(f"OK    {modele.name:20s} {libelle:15s} RMSE={r:6.3f}  p={p:.4f}")
+"""),
+    code("""
+robustesse = pd.DataFrame(lignes_ex)
+tableau_ex = robustesse.pivot(index="Modele", columns="Protocole", values="RMSE")
+tableau_p = robustesse.pivot(index="Modele", columns="Protocole", values="p_value")
+tableau_ex["degradation"] = (tableau_ex["ex ante"] - tableau_ex["conditionnelle"]).round(3)
+tableau_ex["p conditionnelle"] = tableau_p["conditionnelle"]
+tableau_ex["p ex ante"] = tableau_p["ex ante"]
+tableau_ex = tableau_ex.sort_values("conditionnelle")
+
+print("=== RMSE selon le protocole, perimetre UEMOA ===")
+print(tableau_ex.to_string())
+robustesse.to_csv(FIG_MEM / "robustesse_ex_ante.csv", index=False)
+tableau_ex.to_csv(FIG_MEM / "comparaison_protocoles.csv")
+
+degrade = int((tableau_ex["degradation"] > 0).sum())
+ameliore = int((tableau_ex["degradation"] < 0).sum())
+ex_ante = robustesse[robustesse.Protocole == "ex ante"]
+battent = int(((ex_ante.p_value < 0.05) & (ex_ante.DM < 0)).sum())
+print()
+print(f"{degrade} modeles se degradent, {ameliore} s'ameliorent en protocole ex ante.")
+print(f"Modeles battant significativement la naive en protocole ex ante : {battent}")
+print()
+print("Deux enseignements, et un seul est celui attendu.")
+print()
+print("Le premier est que le retrait des explicatives contemporaines n'amene aucun")
+print("modele a battre la marche aleatoire. La conclusion centrale du memoire ne")
+print("depend donc pas de la convention retenue, ce qui etait le point a etablir.")
+print()
+print("Le second n'etait pas attendu : connaitre les exogenes de l'annee predite")
+print("degrade la prevision d'un modele sur deux. Leurs coefficients sont estimes")
+print("avec trop d'imprecision pour que l'information supplementaire soit exploitable.")
+print("C'est une confirmation de plus que le signal predictif reside dans la valeur")
+print("retardee du credit, et non dans l'environnement macroeconomique courant.")
+"""),
+    md("""
+## 7. Synthèse
+
+Quatre questions à trancher pour le chapitre 4 :
 
 1. **Combien de modèles battent significativement la marche aléatoire ?**
-   C'est la seule question qui compte pour conclure sur l'utilité des modèles.
+   C'est la seule question qui compte pour conclure sur l'utilité des modèles,
+   et elle se pose périmètre par périmètre.
 2. **Les deux meilleurs sont-ils distinguables ?** Si non, il faut le dire au
    lieu de désigner un vainqueur.
-3. **La performance varie-t-elle par régime de change ?** C'est l'apport neuf
-   du panel étendu.
+3. **La performance varie-t-elle par régime de change ?** La réponse dépend de
+   l'indicateur retenu, du classement des pays et du domaine de validité des
+   modèles. Les trois doivent être établis avant de conclure.
+4. **Le classement résiste-t-il au passage en protocole ex ante ?** Si les
+   modèles se dégradent quand on leur retire les explicatives contemporaines,
+   c'est que la comparaison publiée leur était favorable.
 """),
 ]
 
-
-# 06 - Dashboard
 
 NB06 = [
     md("""
@@ -992,6 +1311,11 @@ NB06 = [
 
 Produit les livrables destinés au chapitre 4 : figures 300 DPI, tableau LaTeX,
 et le récapitulatif chiffré à citer dans le texte.
+
+Le tableau LaTeX associe les métriques et les p-valeurs **du même périmètre**.
+Croiser un RMSE béninois et une p-valeur calculée sur huit pays produirait un
+tableau apparemment cohérent mais dont les deux moitiés ne parleraient pas de
+la même chose.
 """),
     code(PREAMBULE + """
 from src.data import UEMOA, load_panel
@@ -1005,9 +1329,12 @@ ml = pd.read_csv("../data/previsions_ml.csv")
 toutes = pd.concat([econo, ml[ml.panel == "UEMOA"]], ignore_index=True).dropna(
     subset=["reel", "prevu"]
 )
-tableau = pd.read_csv(FIG_MEM / "tableau_comparatif_9_modeles.csv")
-dm = pd.read_csv(FIG_MEM / "diebold_mariano_vs_naive.csv")
-print(f"{tableau.Modele.nunique()} modeles compares")
+tableau = pd.read_csv(FIG_MEM / "tableau_comparatif_benin.csv")
+tableau_uemoa = pd.read_csv(FIG_MEM / "tableau_comparatif_uemoa.csv")
+dm_benin = pd.read_csv(FIG_MEM / "diebold_mariano_benin.csv")
+dm_uemoa = pd.read_csv(FIG_MEM / "diebold_mariano_uemoa.csv")
+print(f"{tableau.Modele.nunique()} modeles compares sur le perimetre Benin")
+print(f"{tableau_uemoa.Modele.nunique()} modeles compares sur le perimetre UEMOA")
 """),
     md("## 1. Tableau de bord des 21 pays"),
     code("""
@@ -1015,7 +1342,8 @@ pays_tries = (
     etendu.groupby(["regime_change", "pays"])["credit_prive_pib"]
     .mean().sort_values(ascending=False).index.tolist()
 )
-couleurs = {"UEMOA": "#4c72b0", "CEMAC": "#dd8452", "flottant": "#55a868"}
+couleurs = {"UEMOA": "#4c72b0", "CEMAC": "#dd8452", "flottant": "#55a868",
+            "ancrage fixe": "#8172b3"}
 
 fig, axes = plt.subplots(3, 7, figsize=(22, 10), sharex=True)
 for ax, (regime, pays) in zip(axes.flatten(), pays_tries):
@@ -1057,10 +1385,11 @@ t = tableau.sort_values("RMSE")
 fig, axes = plt.subplots(1, 3, figsize=(16, 5))
 for ax, metrique, titre in zip(
     axes, ["RMSE", "MAPE", "MASE"],
-    ["RMSE (plus bas = mieux)", "MAPE en %", "MASE (< 1 = bat la naive)"]
+    ["RMSE (plus bas = mieux)", "MAPE en %", "MASE (< 1 = bat la naive en echantillon)"]
 ):
-    couleurs = ["#c44e52" if m == "Marche aleatoire" else "#4c72b0" for m in t["Modele"]]
-    ax.barh(np.arange(len(t)), t[metrique], color=couleurs)
+    couleurs_barres = ["#c44e52" if m == "Marche aleatoire" else "#4c72b0"
+                       for m in t["Modele"]]
+    ax.barh(np.arange(len(t)), t[metrique], color=couleurs_barres)
     ax.set_yticks(np.arange(len(t)))
     ax.set_yticklabels(t["Modele"], fontsize=8)
     ax.invert_yaxis()
@@ -1068,32 +1397,64 @@ for ax, metrique, titre in zip(
     ax.grid(alpha=0.3, axis="x")
     if metrique == "MASE":
         ax.axvline(1.0, color="red", linestyle="--", linewidth=1)
-        ax.set_xlabel("reference : naive en echantillon", fontsize=8)
-fig.suptitle("Performances comparees, quinze origines glissantes, 2010-2024")
+fig.suptitle("Performances comparees, perimetre Benin, quinze origines, 2010-2024")
 fig.tight_layout()
 fig.savefig(FIG_MEM / "fig_performances_test.png", dpi=300)
 fig.savefig(FIG / "all_models_test_metrics.png", dpi=300)
 plt.show()
 """),
-    md("## 4. Tableau LaTeX pour le mémoire"),
-    code("""
-fusion = tableau.merge(dm[["Modele", "p_value", "Verdict"]], on="Modele", how="left")
-fusion = fusion[["Modele", "RMSE", "RMSE_IC_bas", "RMSE_IC_haut",
-                 "MAE", "R2", "MAPE", "MASE", "p_value", "Verdict"]]
+    md("""
+## 4. Tableaux LaTeX pour le mémoire
 
-latex = fusion.to_latex(
+Un tableau par périmètre. Chacun n'associe que des grandeurs calculées sur les
+mêmes observations.
+"""),
+    code("""
+def fusionner(metriques, tests):
+    fusion = metriques.merge(
+        tests[["Modele", "DM_empile", "p_empile", "Verdict"]], on="Modele", how="left"
+    )
+    return fusion[["Modele", "RMSE", "RMSE_IC_bas", "RMSE_IC_haut", "MAE", "R2",
+                   "MAPE", "MASE", "p_empile", "Verdict", "N"]]
+
+fusion_benin = fusionner(tableau, dm_benin)
+latex = fusion_benin.to_latex(
     index=False,
     float_format="%.3f",
-    caption="Comparaison des modeles en origine glissante, 2010-2024. "
-            "La p-valeur est celle du test de Diebold-Mariano contre la marche aleatoire.",
-    label="tab:comparaison_finale",
+    caption="Comparaison des modeles en origine glissante, perimetre Benin, "
+            "2010-2024. Metriques et p-valeurs portent sur les memes quinze "
+            "observations. La p-valeur est celle du test de Diebold-Mariano "
+            "contre la marche aleatoire.",
+    label="tab:comparaison_benin",
     escape=True,
 )
 (FIG_MEM / "tableau_comparatif.tex").write_text(latex, encoding="utf-8")
-print(latex)
+print(fusion_benin.to_string(index=False))
+"""),
+    code("""
+fusion_uemoa = tableau_uemoa.merge(
+    dm_uemoa[["Modele", "DM_agrege", "p_agrege", "Verdict"]], on="Modele", how="left"
+)
+fusion_uemoa = fusion_uemoa[["Modele", "RMSE", "RMSE_IC_bas", "RMSE_IC_haut", "MAE",
+                             "R2", "MAPE", "MASE", "p_agrege", "Verdict", "N"]]
+latex_uemoa = fusion_uemoa.to_latex(
+    index=False,
+    float_format="%.3f",
+    caption="Comparaison des modeles en origine glissante, perimetre UEMOA, "
+            "huit pays, 2010-2024. La p-valeur est celle du test de "
+            "Diebold-Mariano agrege par annee, robuste a la dependance "
+            "transversale.",
+    label="tab:comparaison_uemoa",
+    escape=True,
+)
+(FIG_MEM / "tableau_comparatif_uemoa.tex").write_text(latex_uemoa, encoding="utf-8")
+print(fusion_uemoa.to_string(index=False))
 """),
     md("## 5. Récapitulatif chiffré pour le chapitre 4"),
     code("""
+def compter(table, verdict):
+    return int((table.Verdict == verdict).sum())
+
 recap = {
     "periode": "1990-2024",
     "panel_uemoa_obs": len(uemoa),
@@ -1107,18 +1468,19 @@ recap = {
     "rmse_marche_aleatoire": float(
         tableau.loc[tableau.Modele == "Marche aleatoire", "RMSE"].iloc[0]
     ),
-    "n_battent_la_naive": int((dm.Verdict == "bat la naive").sum()),
-    "n_non_distinguables": int((dm.Verdict == "non distinguable").sum()),
-    "n_battus_par_la_naive": int((dm.Verdict == "battu par la naive").sum()),
+    "benin_battent_la_naive": compter(dm_benin, "bat la naive"),
+    "benin_non_distinguables": compter(dm_benin, "non distinguable"),
+    "benin_battus_par_la_naive": compter(dm_benin, "battu par la naive"),
+    "uemoa_battent_la_naive": compter(dm_uemoa, "bat la naive"),
+    "uemoa_non_distinguables": compter(dm_uemoa, "non distinguable"),
+    "uemoa_battus_par_la_naive": compter(dm_uemoa, "battu par la naive"),
 }
 pd.Series(recap).to_csv(FIG_MEM / "recap_chapitre4.csv")
 for cle, valeur in recap.items():
-    print(f"{cle:26s} : {valeur}")
+    print(f"{cle:28s} : {valeur}")
 """),
 ]
 
-
-# 07 - Monte-Carlo
 
 NB07 = [
     md("""
@@ -1258,6 +1620,167 @@ rétrospectivement l'usage de l'estimateur à effets fixes sur cette période.
 ]
 
 
+# 08 - Projection indicative
+
+NB08 = [
+    md("""
+# Notebook 08, Projection indicative du crédit béninois, 2025-2026
+
+Ce carnet produit la figure et le tableau de la section consacrée aux projections
+du chapitre 4. Il existe pour une raison précise : ces deux livrables circulaient
+auparavant sans code associé, ce qui les rendait invérifiables.
+
+**Statut de l'exercice.** Aucun des modèles ne bat significativement la prévision
+naïve sur les quinze origines d'évaluation. Il n'existe donc aucun fondement
+statistique permettant de préférer l'une de ces trajectoires à la reconduction de
+la valeur observée en 2024. Les écarts entre modèles mesurent une incertitude, ils
+ne décrivent pas des scénarios concurrents.
+"""),
+    code(PREAMBULE + """
+from src.config import EXOG_ARDL_DEFAUT, FEATURES_DEFAUT
+from src.data import add_lags, load_panel
+from src.models import (
+    AndersonHsiaoModel, ArdlModel, ArimaModel, MarcheAleatoire, PanelFEModel,
+    RandomForestModel,
+)
+
+ANNEES_PROJETEES = [2025, 2026]
+PAYS = "BEN"
+DEBUT_MOYENNE = 2015
+
+uemoa = add_lags(load_panel("uemoa"), ["credit_prive_pib"], lags=(1, 2))
+etendu = add_lags(load_panel("etendu"), ["credit_prive_pib"], lags=(1,))
+derniere_annee = int(uemoa.annee.max())
+observe_2024 = float(
+    uemoa[(uemoa.iso3 == PAYS) & (uemoa.annee == derniere_annee)]["credit_prive_pib"].iloc[0]
+)
+print(f"Derniere observation : {derniere_annee}, {observe_2024:.2f} % du PIB")
+"""),
+    md("""
+## 1. Scénario tendanciel
+
+Les variables explicatives sont fixées à leur moyenne 2015-2024. C'est une
+hypothèse d'environnement macroéconomique inchangé, pas une prévision de ces
+variables.
+"""),
+    code("""
+recent = uemoa[(uemoa.iso3 == PAYS) & (uemoa.annee >= DEBUT_MOYENNE)]
+numeriques = recent.select_dtypes(include=[np.number]).columns
+moyennes = recent[numeriques].mean()
+
+modele_ligne = uemoa[(uemoa.iso3 == PAYS) & (uemoa.annee == derniere_annee)].iloc[0]
+
+def construire_futur(annees, valeur_initiale):
+    \"\"\"Cadre de projection : une ligne par annee, exogenes au niveau tendanciel.\"\"\"
+    lignes = []
+    for annee in annees:
+        ligne = modele_ligne.copy()
+        for col in numeriques:
+            if col not in ("annee", "credit_prive_pib", "credit_prive_pib_L1"):
+                ligne[col] = moyennes[col]
+        ligne["annee"] = annee
+        ligne["credit_prive_pib"] = np.nan
+        ligne["credit_prive_pib_L1"] = np.nan
+        lignes.append(ligne)
+    cadre = pd.DataFrame(lignes).reset_index(drop=True)
+    cadre.loc[0, "credit_prive_pib_L1"] = valeur_initiale
+    return cadre
+
+print(f"Moyennes {DEBUT_MOYENNE}-{derniere_annee} retenues pour le scenario :")
+for col in ["pib_croissance", "inflation_ipc", "masse_monetaire_m2_pib",
+            "ouverture_commerciale", "bceao_taux_directeur"]:
+    if col in moyennes:
+        print(f"  {col:26s} {moyennes[col]:7.2f}")
+"""),
+    md("## 2. Projection récursive, modèle par modèle"),
+    code("""
+exog_panel = ["credit_prive_pib_L1", "pib_croissance", "inflation_ipc",
+              "masse_monetaire_m2_pib", "ouverture_commerciale", "ide_pib"]
+exog_ah = [c for c in exog_panel if c != "credit_prive_pib_L1"]
+features = [f for f in FEATURES_DEFAUT if f in etendu.columns]
+
+# Deux familles de modeles, deux facons de projeter sur plusieurs annees.
+#
+# ARIMA et ARDL portent leur propre recurrence : ils recoivent les deux annees
+# d'un coup et enchainent eux-memes les pas. Les modeles qui lisent le retard
+# du credit dans la ligne a predire, panel a effets fixes et foret aleatoire,
+# doivent au contraire etre appeles annee par annee, la valeur predite venant
+# alimenter le retard de la suivante.
+modeles = {
+    "Marche aleatoire": (MarcheAleatoire(), uemoa, False),
+    "ARIMA": (ArimaModel(pays_cible=PAYS), uemoa, False),
+    "ARDL": (ArdlModel(pays_cible=PAYS, exog=list(EXOG_ARDL_DEFAUT)), uemoa, False),
+    "Anderson-Hsiao IV": (AndersonHsiaoModel(exog=exog_ah), uemoa, False),
+    "Panel FE": (PanelFEModel(exog=exog_panel), uemoa, True),
+    "Random Forest": (RandomForestModel(features=features), etendu, True),
+}
+
+projections = {}
+for nom, (modele, donnees, par_annee) in modeles.items():
+    try:
+        ajuste = modele.fit(donnees)
+    except Exception as exc:
+        print(f"ECHEC {nom} : {exc}")
+        continue
+    if par_annee:
+        valeurs, precedent = [], observe_2024
+        for annee in ANNEES_PROJETEES:
+            futur = construire_futur([annee], precedent)
+            prevu = float(np.asarray(ajuste.predict(futur), dtype=float)[0])
+            valeurs.append(round(prevu, 2))
+            precedent = prevu
+    else:
+        futur = construire_futur(ANNEES_PROJETEES, observe_2024)
+        valeurs = [round(float(v), 2)
+                   for v in np.asarray(ajuste.predict(futur), dtype=float)]
+    projections[nom] = valeurs
+    print(f"OK    {nom:20s} " + "  ".join(f"{a}: {v:6.2f}" for a, v in
+                                          zip(ANNEES_PROJETEES, valeurs)))
+
+table_projection = pd.DataFrame(projections, index=ANNEES_PROJETEES).T
+table_projection.to_csv(FIG_MEM / "projection_benin_2025_2026.csv")
+print()
+print(table_projection.to_string())
+"""),
+    md("""
+**Remarque sur Anderson-Hsiao.** Sa prévision reconstitue le niveau à partir du
+dernier niveau observé et de la variation des exogènes. Le scénario les maintenant
+constantes, il reconduit la même valeur sur les deux années. Ce n'est pas une
+défaillance : c'est la conséquence directe de l'hypothèse de scénario.
+"""),
+    md("## 3. Figure"),
+    code("""
+historique = uemoa[uemoa.iso3 == PAYS].sort_values("annee")
+
+fig, ax = plt.subplots(figsize=(12, 6.5))
+ax.plot(historique["annee"], historique["credit_prive_pib"], "k-", linewidth=2.5,
+        label="Observe", zorder=10)
+for nom, valeurs in projections.items():
+    couleur = "#c44e52" if nom == "Marche aleatoire" else None
+    epaisseur = 2.5 if nom == "Marche aleatoire" else 1.5
+    ax.plot([derniere_annee, *ANNEES_PROJETEES], [observe_2024, *valeurs],
+            "o--", linewidth=epaisseur, markersize=5, color=couleur, label=nom)
+
+ax.axvline(derniere_annee, color="grey", linestyle=":", linewidth=1)
+ax.set_xlabel("Annee")
+ax.set_ylabel("Credit au secteur prive (% du PIB)")
+ax.set_title(f"Benin, projections indicatives {ANNEES_PROJETEES[0]}-{ANNEES_PROJETEES[-1]}, "
+             "scenario tendanciel")
+ax.legend(fontsize=9, ncol=2)
+ax.grid(alpha=0.3)
+fig.savefig(FIG_MEM / "projection_benin_2025_2026.png", dpi=300)
+plt.show()
+
+etendue = table_projection[ANNEES_PROJETEES[-1]]
+print(f"Ecart entre modeles a l'horizon {ANNEES_PROJETEES[-1]} : "
+      f"{etendue.min():.2f} a {etendue.max():.2f} % du PIB")
+print("Cet ecart est a lire comme une mesure d'incertitude, pas comme un eventail")
+print("de scenarios concurrents : les tests du carnet 05 ne permettent pas de")
+print("preferer un modele a la reconduction de la derniere valeur observee.")
+"""),
+]
+
+
 if __name__ == "__main__":
     print("Generation des notebooks de la phase 3 :")
     ecrire("01_exploration.ipynb", NB01)
@@ -1267,4 +1790,5 @@ if __name__ == "__main__":
     ecrire("05_comparaison_finale.ipynb", NB05)
     ecrire("06_dashboard.ipynb", NB06)
     ecrire("07_simulation_monte_carlo.ipynb", NB07)
+    ecrire("08_projection_benin.ipynb", NB08)
     print("Termine.")

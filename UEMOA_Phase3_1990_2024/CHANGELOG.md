@@ -7,6 +7,81 @@ et le projet adhere au [versionnage semantique](https://semver.org/lang/fr/).
 
 ## [Non publie]
 
+## [1.1.0] - 2026-08-19
+
+Revision apres audit. Le resultat central est inchange : aucun modele ne bat la
+marche aleatoire. Trois conclusions secondaires sont corrigees et une est
+retiree.
+
+### Corrige
+
+- **Classement du Cap-Vert.** L'escudo est ancre a parite fixe sur l'euro. Le
+  ranger parmi les changes flottants portait a lui seul l'ecart de performance
+  attribue au regime de change : le rapport entre le RMSE des flottants et
+  celui des unions monetaires passe de 7,47 a 0,91 une fois le pays reclasse.
+  La conclusion du chapitre 4 sur la previsibilite comparee des regimes est
+  retiree.
+- **Perimetre des tests de Diebold-Mariano.** Les p-valeurs etaient calculees
+  sur 120 observations et accolees a des metriques calculees sur 15. Un jeu de
+  tests est desormais produit par perimetre, et `tests_dm_contre_reference`
+  leve une erreur si les modeles compares ne couvrent pas les memes
+  observations que la reference.
+- **Dependance transversale dans le test de Diebold-Mariano.** Ajout d'une
+  variante agregeant le differentiel de perte par annee. La p-valeur de
+  XGBoost sur le perimetre UEMOA passe de 0,003 a 0,038.
+- **Test CD de Pesaran.** Applique aux niveaux d'une serie I(1), il mesurait
+  des tendances communes. Il porte desormais sur les residus de regressions
+  ADF individuelles : la statistique passe de 23,2 a 6,4 sur l'UEMOA et de
+  42,1 a 10,4 sur le panel etendu.
+- **Moments du test d'Im, Pesaran et Shin.** Remplacement de deux constantes
+  fixes par une simulation sous l'hypothese nulle, conduite pour la longueur
+  de serie observee et pour la regle de selection de retard employee.
+- **Nombre de retards des regressions ADF.** Plafonne par la regle de Schwert
+  en racine quatrieme. La valeur par defaut de statsmodels produisait des
+  statistiques aberrantes sur les series les plus courtes.
+- **Prevision de l'ARDL.** Les termes exogenes contemporains, nommes
+  `variable.L0`, etaient traites comme des retards : le coefficient
+  contemporain s'appliquait a la valeur de l'annee precedente. `predict` ne
+  modifie plus l'etat du modele ajuste.
+- **Echelle de la MASE.** Les variations etaient prises sur une serie obtenue
+  en concatenant les huit pays, ce qui comptait sept changements de pays comme
+  des variations annuelles.
+- **Decomposition SHAP par regime.** Un modele est estime separement sur chaque
+  regime. La stabilite apparente des determinants provenait de l'application
+  d'un modele unique a trois sous-echantillons : la part de la persistance
+  passe en realite de 66,8 % dans l'UEMOA a 52,3 % chez les flottants.
+- **Validation de l'estimateur d'Anderson-Hsiao.** La valeur ponctuelle
+  documentee n'etait pas reproductible. Remplacee par une moyenne sur 200
+  replications, figee par un test.
+- **Chemin absolu** dans `tools/generer_notebooks.py`.
+
+### Ajoute
+
+- Groupe de regime `ancrage fixe`, et `config.RESERVES_REGIME` documentant les
+  reserves sur le classement du Nigeria et du Liberia.
+- `src/tests_stats.py` : les quatre familles de tests statistiques, jusqu'ici
+  ecrites dans les cellules du carnet 02, avec leurs tests unitaires.
+- `src/data.ajouter_regime` et recalcul du regime a la lecture du panel : une
+  reclassification ne demande plus de relancer la collecte.
+- `src/data.decaler_exogenes` et section de robustesse comparant prevision
+  conditionnelle et prevision strictement ex ante. Aucun modele ne bat la
+  marche aleatoire dans l'un ni l'autre protocole.
+- `src/validation.bootstrap_annees_ic`, qui reechantillonne des annees
+  entieres sur un panel plutot que des blocs d'observations.
+- `src/validation.tableau_comparatif`, jusqu'ici defini dans le carnet 05.
+- Diagnostic du plafond d'extrapolation des methodes a base d'arbres et mesure
+  de la part des lignes de test completees par des medianes.
+- Carnet `08_projection_benin.ipynb` : la projection 2025-2026 du chapitre 4
+  circulait sans code associe.
+- 32 tests, portant le total de 102 a 134.
+
+### Modifie
+
+- `regime_code` entre dans `FEATURES_DEFAUT` : l'orchestrateur et le carnet 04
+  utilisaient jusqu'ici deux listes de variables differentes.
+- `src/run_pipeline.py` attend six sorties d'evaluation au lieu de quatre.
+
+
 ### Ajoute
 - Module `src/config.py` centralisant toutes les constantes du projet.
 - Orchestrateur `src/run_pipeline.py` avec etapes isolees et mode dry-run.

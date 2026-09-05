@@ -143,9 +143,9 @@ def etape_train(dry_run: bool = False) -> bool:
     config.DOSSIER_MODELES.mkdir(parents=True, exist_ok=True)
     horodatage = datetime.now().strftime("%Y%m%d_%H%M%S")
 
+    # Le regime de change est pose par load_panel, qui le tire de config.
     uemoa = add_lags(load_panel("uemoa"), [config.CIBLE], lags=(1,))
     etendu = add_lags(load_panel("etendu"), [config.CIBLE], lags=(1,))
-    etendu["regime_code"] = etendu["regime_change"].map({"UEMOA": 0, "CEMAC": 1, "flottant": 2})
     features = [f for f in config.FEATURES_DEFAUT if f in etendu.columns]
 
     hyperparametres: dict[str, dict] = {}
@@ -218,7 +218,11 @@ def etape_evaluate(dry_run: bool = False) -> bool:
         config.DOSSIER_DATA / "previsions_econometriques.csv",
         config.DOSSIER_DATA / "previsions_ml.csv",
         config.DOSSIER_FIGURES_MEMOIRE / "tableau_comparatif_benin.csv",
-        config.DOSSIER_FIGURES_MEMOIRE / "diebold_mariano_vs_naive.csv",
+        config.DOSSIER_FIGURES_MEMOIRE / "tableau_comparatif_uemoa.csv",
+        # Un fichier de tests par perimetre : metriques et p-valeurs doivent
+        # porter sur les memes observations.
+        config.DOSSIER_FIGURES_MEMOIRE / "diebold_mariano_benin.csv",
+        config.DOSSIER_FIGURES_MEMOIRE / "diebold_mariano_uemoa.csv",
     ]
     manquants = [p.name for p in attendus if not p.exists()]
     if dry_run:

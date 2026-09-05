@@ -78,5 +78,18 @@ def test_la_devaluation_1994_ne_touche_que_la_zone_franc(etendu):
     assert en_1994["post_deval_1994"].sum() == en_1994["zone_franc"].sum()
 
 
-def test_les_trois_regimes_sont_representes(etendu):
-    assert set(etendu["regime_change"].unique()) == {"UEMOA", "CEMAC", "flottant"}
+def test_les_quatre_regimes_sont_representes(etendu):
+    assert set(etendu["regime_change"].unique()) == {
+        "UEMOA",
+        "CEMAC",
+        "flottant",
+        "ancrage fixe",
+    }
+
+
+def test_le_regime_du_panel_suit_la_configuration_et_non_le_fichier(etendu):
+    # load_panel repose les colonnes de regime : une reclassification prend
+    # effet sans nouvelle collecte.
+    cap_vert = etendu[etendu["iso3"] == "CPV"]
+    assert set(cap_vert["regime_change"]) == {"ancrage fixe"}
+    assert set(cap_vert["zone_franc"]) == {0}

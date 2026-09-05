@@ -1,7 +1,21 @@
 import numpy as np
+import pandas as pd
 import pytest
 
-from src.validation import mae, mape, mase, r2, rmse, toutes_metriques
+from src.validation import (
+    bootstrap_annees_ic,
+    diebold_mariano,
+    diebold_mariano_panel,
+    echelle_naive,
+    echelle_naive_panel,
+    mae,
+    mape,
+    mase,
+    r2,
+    rmse,
+    tests_dm_contre_reference,
+    toutes_metriques,
+)
 
 
 def test_rmse_nul_sur_prevision_parfaite():
@@ -94,9 +108,6 @@ def test_origines_glissantes_refuse_un_intervalle_vide():
 
 
 # Tache 5 : Diebold-Mariano
-from src.validation import diebold_mariano
-
-
 def test_diebold_mariano_detecte_un_modele_nettement_meilleur():
     rng = np.random.default_rng(42)
     e_bon = rng.normal(0, 1, 200)
@@ -174,3 +185,123 @@ def test_bootstrap_refuse_un_bloc_plus_grand_que_la_serie():
     y = np.arange(10.0)
     with pytest.raises(ValueError):
         bootstrap_blocs_ic(y, y, rmse, taille_bloc=20, n_boot=10, seed=42)
+
+
+# Echelle de la MASE en panel
+
+
+def test_echelle_naive_panel_ignore_les_frontieres_entre_pays():
+    # Une serie qui monte de 1 par an dans chaque pays a une echelle de 1,
+    # meme si le passage d'un pays a l'autre represente un saut de 100.
+    lignes = []
+    for base, iso3 in [(0.0, "BEN"), (100.0, "SEN")]:
+        for k in range(5):
+            lignes.append({"iso3": iso3, "annee": 2000 + k, "credit_prive_pib": base + k})
+    df = pd.DataFrame(lignes)
+    assert echelle_naive_panel(df) == pytest.approx(1.0)
+
+
+def test_echelle_naive_panel_serait_faussee_par_une_concatenation():
+    lignes = []
+    for base, iso3 in [(0.0, "BEN"), (100.0, "SEN")]:
+        for k in range(5):
+            lignes.append({"iso3": iso3, "annee": 2000 + k, "credit_prive_pib": base + k})
+    df = pd.DataFrame(lignes)
+    concatenee = df.sort_values(["iso3", "annee"])["credit_prive_pib"]
+    assert echelle_naive(concatenee) > 10 * echelle_naive_panel(df)
+
+
+def test_mase_accepte_une_echelle_deja_calculee():
+    y = np.array([10.0, 11.0, 12.0])
+    p = np.array([10.5, 11.5, 12.5])
+    assert mase(y, p, 1.0) == pytest.approx(0.5)
+
+
+# Test de Diebold-Mariano en panel
+
+
+def _panel_previsions(ecart_par_annee):
+    """Panel ou tous les pays d'une annee partagent le meme choc."""
+    lignes = []
+    for annee, choc in enumerate(ecart_par_annee, start=2010):
+        for iso3 in ["A", "B", "C", "D"]:
+            lignes.append({"iso3": iso3, "annee": annee, "e1": choc, "e2": 0.0})
+    return pd.DataFrame(lignes)
+
+
+def test_dm_panel_neutralise_la_dependance_transversale():
+    # Le meme choc frappe les quatre pays chaque annee : l'information utile
+    # tient dans les annees, pas dans les 4 x n couples pays-annee.
+    chocs = [0.4, -0.2, 0.5, -0.1, 0.3, 0.2, -0.3, 0.6, 0.1, 0.2]
+    df = _panel_previsions(chocs)
+    stat_empile, p_empile = diebold_mariano(df.e1.to_numpy(), df.e2.to_numpy())
+    stat_agrege, p_agrege, n_periodes = diebold_mariano_panel(
+        df.e1.to_numpy(), df.e2.to_numpy(), df.annee.to_numpy()
+    )
+    assert n_periodes == len(chocs)
+    # La statistique empilee est gonflee par la duplication des observations.
+    assert abs(stat_empile) > abs(stat_agrege)
+    assert p_agrege > p_empile
+
+
+def test_dm_panel_exige_au_moins_trois_periodes():
+    df = _panel_previsions([0.3, 0.2])
+    with pytest.raises(ValueError, match="trois periodes"):
+        diebold_mariano_panel(df.e1.to_numpy(), df.e2.to_numpy(), df.annee.to_numpy())
+
+
+# Garde-fou sur le perimetre des tests
+
+
+def _table_previsions(modeles):
+    lignes = []
+    for nom, pays in modeles.items():
+        for iso3 in pays:
+            for annee in range(2010, 2025):
+                lignes.append(
+                    {
+                        "iso3": iso3,
+                        "annee": annee,
+                        "modele": nom,
+                        "reel": 10.0 + annee % 3,
+                        "prevu": 10.0 + annee % 3 + (0.0 if nom == "Marche aleatoire" else 0.5),
+                    }
+                )
+    return pd.DataFrame(lignes)
+
+
+def test_les_tests_dm_refusent_de_melanger_deux_perimetres():
+    # Un modele estime sur un seul pays ne peut pas etre confronte a une
+    # reference calculee sur huit : c'est l'erreur que la separation des
+    # tableaux avait pour objet de corriger.
+    table = _table_previsions(
+        {
+            "Marche aleatoire": ["BEN", "SEN", "TGO"],
+            "ARDL": ["BEN"],
+        }
+    )
+    with pytest.raises(ValueError, match="perimetre"):
+        tests_dm_contre_reference(table)
+
+
+def test_les_tests_dm_acceptent_un_perimetre_homogene():
+    table = _table_previsions(
+        {
+            "Marche aleatoire": ["BEN", "SEN", "TGO"],
+            "Panel FE": ["BEN", "SEN", "TGO"],
+        }
+    )
+    resultat = tests_dm_contre_reference(table)
+    assert list(resultat["Modele"]) == ["Panel FE"]
+    assert resultat.iloc[0]["N_pays"] == 3
+    assert resultat.iloc[0]["N_periodes"] == 15
+
+
+def test_bootstrap_par_annees_reechantillonne_des_annees_entieres():
+    rng = np.random.default_rng(0)
+    annees = np.repeat(np.arange(2010, 2025), 8)
+    y = rng.normal(size=annees.size)
+    p = y + rng.normal(scale=0.5, size=annees.size)
+    bas, haut = bootstrap_annees_ic(y, p, annees, rmse)
+    assert bas < rmse(y, p) < haut
+    assert (bas, haut) == bootstrap_annees_ic(y, p, annees, rmse)

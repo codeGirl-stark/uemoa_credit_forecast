@@ -1,19 +1,19 @@
 \begin{table}
-\caption{Comparaison des modeles en origine glissante, 2010-2024. La p-valeur est celle du test de Diebold-Mariano contre la marche aleatoire.}
-\label{tab:comparaison_finale}
-\begin{tabular}{lrrrrrrrrl}
+\caption{Comparaison des modeles en origine glissante, perimetre Benin, 2010-2024. Metriques et p-valeurs portent sur les memes quinze observations. La p-valeur est celle du test de Diebold-Mariano contre la marche aleatoire.}
+\label{tab:comparaison_benin}
+\begin{tabular}{lrrrrrrrrlr}
 \toprule
-Modele & RMSE & RMSE\_IC\_bas & RMSE\_IC\_haut & MAE & R2 & MAPE & MASE & p\_value & Verdict \\
+Modele & RMSE & RMSE\_IC\_bas & RMSE\_IC\_haut & MAE & R2 & MAPE & MASE & p\_empile & Verdict & N \\
 \midrule
-Marche aleatoire & 0.958 & 0.625 & 1.267 & 0.777 & 0.099 & 4.661 & 0.472 & NaN & NaN \\
-Panel FE & 1.013 & 0.680 & 1.196 & 0.870 & -0.009 & 5.161 & 0.528 & 0.666 & non distinguable \\
-Elastic Net & 1.032 & 0.711 & 1.296 & 0.850 & -0.046 & 5.175 & 0.516 & 0.002 & battu par la naive \\
-Anderson-Hsiao IV & 1.053 & 0.538 & 1.405 & 0.845 & -0.089 & 4.997 & 0.513 & 0.762 & non distinguable \\
-ARIMA & 1.089 & 0.796 & 1.442 & 0.854 & -0.165 & 5.169 & 0.519 & 0.156 & non distinguable \\
-ARDL & 1.148 & 0.679 & 1.433 & 0.952 & -0.295 & 5.685 & 0.578 & 0.272 & non distinguable \\
-Random Forest & 1.197 & 1.045 & 1.437 & 0.978 & -0.408 & 5.946 & 0.594 & 0.059 & non distinguable \\
-XGBoost & 1.617 & 1.400 & 1.959 & 1.325 & -1.568 & 8.016 & 0.805 & 0.003 & battu par la naive \\
-LightGBM & 2.165 & 1.817 & 2.741 & 1.749 & -3.603 & 10.608 & 1.062 & 0.001 & battu par la naive \\
+Marche aleatoire & 0.958 & 0.625 & 1.267 & 0.777 & 0.099 & 4.661 & 0.472 & NaN & NaN & 15 \\
+Panel FE & 1.013 & 0.680 & 1.196 & 0.870 & -0.009 & 5.161 & 0.528 & 0.571 & non distinguable & 15 \\
+Elastic Net & 1.032 & 0.711 & 1.296 & 0.850 & -0.046 & 5.175 & 0.516 & 0.537 & non distinguable & 15 \\
+Anderson-Hsiao IV & 1.053 & 0.538 & 1.405 & 0.845 & -0.089 & 4.997 & 0.513 & 0.391 & non distinguable & 15 \\
+ARIMA & 1.089 & 0.796 & 1.442 & 0.854 & -0.165 & 5.169 & 0.519 & 0.156 & non distinguable & 15 \\
+Random Forest & 1.197 & 1.045 & 1.437 & 0.978 & -0.408 & 5.946 & 0.594 & 0.180 & non distinguable & 15 \\
+ARDL & 1.563 & 0.990 & 2.002 & 1.304 & -1.399 & 7.727 & 0.792 & 0.009 & battu par la naive & 15 \\
+XGBoost & 1.617 & 1.400 & 1.959 & 1.325 & -1.568 & 8.016 & 0.805 & 0.021 & battu par la naive & 15 \\
+LightGBM & 2.165 & 1.817 & 2.741 & 1.749 & -3.603 & 10.608 & 1.062 & 0.011 & battu par la naive & 15 \\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -1,0 +1,9 @@
+Panel,Variable,t_bar,W,p_value,Conclusion
+UEMOA,credit_prive_pib,-0.933,1.799,0.964,racine unitaire
+UEMOA,pib_croissance,-5.105,-10.088,0.0,stationnaire
+UEMOA,inflation_ipc,-4.448,-8.23,0.0,stationnaire
+UEMOA,masse_monetaire_m2_pib,-0.393,3.337,0.9996,racine unitaire
+Etendu,credit_prive_pib,-1.8,-1.026,0.1523,racine unitaire
+Etendu,pib_croissance,-4.72,-14.566,0.0,stationnaire
+Etendu,inflation_ipc,-4.198,-12.003,0.0,stationnaire
+Etendu,masse_monetaire_m2_pib,-0.991,2.719,0.9967,racine unitaire

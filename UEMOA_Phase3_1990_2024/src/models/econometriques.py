@@ -121,6 +121,13 @@ class ArdlModel(ModeleUnPays):
     La prevision est calculee a la main depuis params.index : sous
     statsmodels 0.14, ARDLResults.exog n'est pas aligne avec params, ce qui
     fait echouer .forecast() sur ce type de specification.
+
+    Les termes exogenes portent les noms `variable.L0` pour la valeur
+    contemporaine et `variable.Lk` pour ses retards. Le terme contemporain
+    est evalue sur la ligne a predire, comme dans les autres modeles du
+    projet : la prevision est donc conditionnelle aux exogenes de l'annee
+    predite. Passer `conditionnel=False` remplace ce terme par la derniere
+    valeur connue, ce qui rend la prevision strictement ex ante.
     """
 
     name = "ARDL"
@@ -131,6 +138,7 @@ class ArdlModel(ModeleUnPays):
         exog: list[str] | None = None,
         lags: int = ARDL_LAGS,
         order: int = ARDL_ORDER,
+        conditionnel: bool = True,
     ) -> None:
         """Fixe le pays cible, les variables exogenes et les ordres de retard.
 
@@ -140,11 +148,15 @@ class ArdlModel(ModeleUnPays):
                 sont retenues si l'argument est omis.
             lags: Nombre de retards de la variable dependante.
             order: Nombre de retards des variables exogenes.
+            conditionnel: Si vrai, le terme exogene contemporain est lu sur la
+                ligne a predire. Sinon, il est remplace par la derniere valeur
+                observee dans l'echantillon d'apprentissage.
         """
         super().__init__(pays_cible)
         self.exog = list(exog) if exog is not None else list(EXOG_ARDL_DEFAUT)
         self.lags = lags
         self.order = order
+        self.conditionnel = conditionnel
 
     def fit(self, train: pd.DataFrame) -> "ArdlModel":
         """Ajuste le modele sur le panel d'apprentissage.
@@ -167,10 +179,29 @@ class ArdlModel(ModeleUnPays):
         y = donnees[CIBLE].astype(float).reset_index(drop=True)
         X = donnees[self.exog].astype(float).reset_index(drop=True)
         self._res = ARDL(y, lags=self.lags, exog=X, order=self.order).fit()
-        self._dernier_y = float(y.iloc[-1])
-        self._derniers_x = X.iloc[-1].to_dict()
+        # Historique des dernieres valeurs connues, du plus recent au plus ancien.
+        profondeur = max(self.lags, self.order) + 1
+        self._historique_y = [float(v) for v in reversed(y.iloc[-profondeur:].tolist())]
+        self._historique_x = [
+            {c: float(v) for c, v in ligne.items()}
+            for _, ligne in X.iloc[-profondeur:].iloc[::-1].iterrows()
+        ]
         self._ajuste = True
         return self
+
+    @staticmethod
+    def _decomposer(nom: str) -> tuple[str, int]:
+        """Separe un nom de parametre en (variable, ordre de retard).
+
+        `masse_monetaire_m2_pib.L0` designe la valeur contemporaine et
+        `masse_monetaire_m2_pib.L1` son premier retard. Confondre les deux
+        reviendrait a appliquer le coefficient contemporain a la valeur de
+        l'annee precedente.
+        """
+        base, separateur, suffixe = nom.rpartition(".L")
+        if not separateur or not suffixe.isdigit():
+            return (nom, 0)
+        return (base, int(suffixe))
 
     def predict(self, test: pd.DataFrame) -> np.ndarray:
         """Produit une prevision par ligne du panel de test.
@@ -186,32 +217,40 @@ class ArdlModel(ModeleUnPays):
         if masque.sum() == 0:
             return sortie
 
-        lignes = test[masque]
         params = self._res.params
+        # Copies locales : predict ne doit pas modifier l'etat du modele ajuste,
+        # sans quoi deux appels successifs ne donneraient pas le meme resultat.
+        historique_y = list(self._historique_y)
+        historique_x = [dict(x) for x in self._historique_x]
+
         previsions = []
-        y_prec = self._dernier_y
-        for _, ligne in lignes.iterrows():
+        for _, ligne in test[masque].iterrows():
+            # Valeurs exogenes de l'annee predite, completees par la derniere
+            # valeur connue lorsqu'elles manquent.
+            courant = {}
+            for c in self.exog:
+                val = ligne.get(c, np.nan) if self.conditionnel else np.nan
+                if pd.isna(val):
+                    val = historique_x[0].get(c, 0.0)
+                courant[c] = float(val)
+
             valeur = 0.0
             for nom, coef in params.items():
                 if nom == "const":
                     valeur += coef
-                elif nom.startswith(f"{CIBLE}.L"):
-                    valeur += coef * y_prec
+                    continue
+                base, retard = self._decomposer(nom)
+                if base == CIBLE:
+                    valeur += coef * historique_y[min(retard, len(historique_y)) - 1]
+                elif retard == 0:
+                    valeur += coef * courant[base]
                 else:
-                    # Variable exogene, contemporaine ou retardee.
-                    base = nom.split(".L")[0]
-                    retardee = ".L" in nom
-                    if retardee:
-                        val = self._derniers_x.get(base, np.nan)
-                    else:
-                        val = ligne.get(base, np.nan)
-                    if pd.isna(val):
-                        val = self._derniers_x.get(base, 0.0)
-                    valeur += coef * float(val)
+                    source = historique_x[min(retard, len(historique_x)) - 1]
+                    valeur += coef * source.get(base, courant[base])
             previsions.append(valeur)
-            y_prec = valeur
-            self._derniers_x = {
-                c: float(ligne.get(c, self._derniers_x.get(c, 0.0))) for c in self.exog
-            }
+
+            historique_y.insert(0, valeur)
+            historique_x.insert(0, courant)
+
         sortie[masque] = previsions
         return sortie

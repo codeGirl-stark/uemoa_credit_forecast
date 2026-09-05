@@ -1,0 +1,15 @@
+iso3,n_avant,n_apres,F,p_value,rupture
+BEN,4,31,38.303,0.0,True
+BFA,4,31,28.885,0.0,True
+CAF,4,29,15.468,0.0,True
+CIV,4,31,84.867,0.0,True
+CMR,4,26,158.889,0.0,True
+COG,4,30,11.685,0.0002,True
+GAB,4,26,8.849,0.0012,True
+GNB,4,31,8.356,0.0013,True
+GNQ,4,30,40.671,0.0,True
+MLI,4,31,7.017,0.0031,True
+NER,4,31,23.413,0.0,True
+SEN,4,31,58.559,0.0,True
+TCD,4,28,8.886,0.001,True
+TGO,4,31,11.554,0.0002,True

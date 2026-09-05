@@ -215,3 +215,62 @@ def test_anderson_hsiao_refuse_un_panel_trop_court():
     df = panel_jouet(n_pays=2, n_annees=5)
     with pytest.raises(ValueError):
         AndersonHsiaoModel(exog=["pib_croissance"]).fit(df)
+
+
+# Prevision de l'ARDL
+
+
+def _panel_ardl():
+    """Panel ou la cible depend fortement de l'exogene contemporaine."""
+    rng = np.random.default_rng(7)
+    lignes = []
+    y = 10.0
+    for annee in range(1990, 2020):
+        x = float(rng.normal(5, 3))
+        y = 0.5 * y + 2.0 * x + rng.normal(0, 0.1)
+        lignes.append({"iso3": "BEN", "annee": annee, "credit_prive_pib": y, "pib_croissance": x})
+    return pd.DataFrame(lignes)
+
+
+def test_ardl_distingue_le_terme_contemporain_de_son_retard():
+    from src.models import ArdlModel
+
+    train = _panel_ardl()
+    modele = ArdlModel(pays_cible="BEN", exog=["pib_croissance"]).fit(train)
+    noms = {n for n in modele._res.params.index if n.startswith("pib_croissance")}
+    assert {"pib_croissance.L0", "pib_croissance.L1"} <= noms
+
+    # Deux valeurs contemporaines tres differentes doivent donner deux
+    # previsions differentes : confondre .L0 et .L1 les rendrait identiques.
+    base = {"iso3": "BEN", "annee": 2020, "credit_prive_pib": np.nan}
+    bas = modele.predict(pd.DataFrame([{**base, "pib_croissance": -10.0}]))[0]
+    haut = modele.predict(pd.DataFrame([{**base, "pib_croissance": 20.0}]))[0]
+    assert haut - bas > 10.0
+
+
+def test_ardl_en_mode_ex_ante_ignore_l_exogene_de_l_annee_predite():
+    from src.models import ArdlModel
+
+    train = _panel_ardl()
+    modele = ArdlModel(pays_cible="BEN", exog=["pib_croissance"], conditionnel=False)
+    modele.fit(train)
+    base = {"iso3": "BEN", "annee": 2020, "credit_prive_pib": np.nan}
+    bas = modele.predict(pd.DataFrame([{**base, "pib_croissance": -10.0}]))[0]
+    haut = modele.predict(pd.DataFrame([{**base, "pib_croissance": 20.0}]))[0]
+    assert bas == pytest.approx(haut)
+
+
+def test_predict_ne_modifie_pas_l_etat_du_modele():
+    from src.models import ArdlModel
+
+    train = _panel_ardl()
+    modele = ArdlModel(pays_cible="BEN", exog=["pib_croissance"]).fit(train)
+    test = pd.DataFrame(
+        [
+            {"iso3": "BEN", "annee": 2020, "credit_prive_pib": np.nan, "pib_croissance": 6.0},
+            {"iso3": "BEN", "annee": 2021, "credit_prive_pib": np.nan, "pib_croissance": 4.0},
+        ]
+    )
+    premier = modele.predict(test)
+    second = modele.predict(test)
+    np.testing.assert_allclose(premier, second)

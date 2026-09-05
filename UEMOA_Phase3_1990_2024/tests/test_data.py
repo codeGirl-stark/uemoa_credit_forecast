@@ -2,11 +2,14 @@ import pandas as pd
 import pytest
 
 from src.data import (
+    ANCRAGE_FIXE,
     CEMAC,
     FLOTTANT,
     PANEL_ETENDU,
     UEMOA,
     add_lags,
+    ajouter_regime,
+    decaler_exogenes,
     regime_de_change,
     split_temporal,
 )
@@ -20,11 +23,12 @@ def _panel_jouet():
     return pd.DataFrame(lignes)
 
 
-def test_les_trois_groupes_forment_le_panel_etendu():
+def test_les_quatre_groupes_forment_le_panel_etendu():
     assert len(UEMOA) == 8
     assert len(CEMAC) == 6
-    assert len(FLOTTANT) == 7
-    assert PANEL_ETENDU == UEMOA + CEMAC + FLOTTANT
+    assert len(ANCRAGE_FIXE) == 1
+    assert len(FLOTTANT) == 6
+    assert PANEL_ETENDU == UEMOA + CEMAC + ANCRAGE_FIXE + FLOTTANT
     assert len(set(PANEL_ETENDU)) == 21
 
 
@@ -34,6 +38,39 @@ def test_regime_de_change_classe_chaque_pays():
     assert regime_de_change("GHA") == "flottant"
     with pytest.raises(KeyError):
         regime_de_change("FRA")
+
+
+def test_le_cap_vert_n_est_pas_classe_parmi_les_flottants():
+    # L'escudo est ancre a parite fixe sur l'euro : le classer avec les
+    # changes flottants faussait le groupe temoin de l'analyse par regime.
+    assert "CPV" not in FLOTTANT
+    assert regime_de_change("CPV") == "ancrage fixe"
+
+
+def test_ajouter_regime_recalcule_les_colonnes_du_fichier():
+    df = pd.DataFrame(
+        {
+            "iso3": ["BEN", "CPV", "GHA"],
+            "annee": [2020, 2020, 2020],
+            "regime_change": ["obsolete", "flottant", "obsolete"],
+            "zone_franc": [0, 1, 1],
+        }
+    )
+    out = ajouter_regime(df)
+    assert list(out["regime_change"]) == ["UEMOA", "ancrage fixe", "flottant"]
+    assert list(out["zone_franc"]) == [1, 0, 0]
+    assert list(out["regime_code"]) == [0, 3, 2]
+
+
+def test_decaler_exogenes_produit_une_version_ex_ante():
+    df = _panel_jouet()
+    df["pib_croissance"] = range(len(df))
+    enrichi, noms = decaler_exogenes(df, ["credit_prive_pib_L1", "pib_croissance", "annee"])
+    # La variable deja retardee et l'annee, connues d'avance, ne bougent pas.
+    assert noms == ["credit_prive_pib_L1", "pib_croissance_L1", "annee"]
+    ben = enrichi[enrichi["iso3"] == "BEN"].sort_values("annee")
+    assert pd.isna(ben.iloc[0]["pib_croissance_L1"])
+    assert ben.iloc[1]["pib_croissance_L1"] == ben.iloc[0]["pib_croissance"]
 
 
 def test_add_lags_decale_a_l_interieur_de_chaque_pays():

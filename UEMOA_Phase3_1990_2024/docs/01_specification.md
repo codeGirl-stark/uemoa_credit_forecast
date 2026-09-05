@@ -162,7 +162,7 @@ Les notebooks appellent ces fonctions et ne contiennent que de l'exploration, de
 
 L'estimateur retenu à la place est celui d'**Anderson-Hsiao** (1981) : équation en différences premières, la variable dépendante retardée étant instrumentée par ses niveaux décalés de deux et trois périodes. Il corrige le biais de Nickell par la même logique que le GMM en différences, dont il est le prédécesseur direct, il est citable dans la littérature, et sa sur-identification autorise un test de Sargan sur la validité des instruments. Il s'implémente en une vingtaine de lignes avec `linearmodels.IV2SLS`, déjà installé.
 
-Validation effectuée sur un processus simulé de paramètres connus (ρ=0,6, β=0,5) : l'estimateur restitue ρ=0,596 et β=0,513.
+Validation effectuée sur un processus simulé de paramètre connu (ρ=0,6) : sur 200 réplications, l'estimateur restitue ρ=0,620 en moyenne, avec un écart-type de 0,147. Le contrôle porte sur la moyenne et non sur un tirage isolé, dont l'imprécision rendrait la vérification illusoire. Le test `test_anderson_hsiao_restitue_le_rho_en_moyenne` fige ce résultat.
 
 L'inclusion du modèle 1 est une exigence, non un complément. Les valeurs SHAP actuelles montrent que `credit_L1` domine largement toutes les autres variables, ce qui rend plausible qu'une marche aléatoire égale ou dépasse les quatre modèles existants. Tant que ce test n'est pas effectué, aucune comparaison de performance n'est concluante. Ce résultat doit être publié quel qu'il soit.
 

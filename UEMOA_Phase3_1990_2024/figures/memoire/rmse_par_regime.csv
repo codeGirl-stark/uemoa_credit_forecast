@@ -1,5 +1,5 @@
-Modele,CEMAC,UEMOA,flottant
-Elastic Net,1.679,1.853,3.163
-LightGBM,1.702,2.253,12.807
-Random Forest,1.53,1.836,12.577
-XGBoost,1.623,2.255,12.934
+Modele,CEMAC,UEMOA,ancrage fixe,flottant
+Elastic Net,1.679,1.853,7.239,1.667
+LightGBM,1.702,2.253,33.163,1.639
+Random Forest,1.53,1.836,32.588,1.539
+XGBoost,1.623,2.255,33.52,1.551

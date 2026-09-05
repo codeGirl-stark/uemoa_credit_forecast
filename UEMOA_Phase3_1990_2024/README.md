@@ -13,12 +13,14 @@ Ce dossier contient l'intégralité du travail de la phase 3 : collecte, code, t
 |---|---|---|
 | Période | 2000-2024 | **1990-2024** |
 | Panel principal | 200 obs (8 pays) | **280 obs** (8 pays) |
-| Panel comparatif |, | **735 obs** (21 pays, 3 régimes de change) |
+| Panel comparatif | absent | **735 obs** (21 pays, 4 régimes de change) |
 | Modèles comparés | 4 | **9** |
 | Protocole d'évaluation | 1 découpe train/test | **15 origines glissantes** |
 | Tests de significativité | aucun | **Diebold-Mariano + bootstrap par blocs** |
 | Référence naïve | absente | **marche aléatoire** |
 | Biais de Nickell | non traité | **mesuré par Monte-Carlo** |
+| Périmètre des tests | sans objet | **un jeu de tests par périmètre** |
+| Protocole de prévision | conditionnel, non signalé | **conditionnel signalé, variante ex ante** |
 
 **> Lire d'abord [`resultats/SYNTHESE_RESULTATS.md`](resultats/SYNTHESE_RESULTATS.md).** Tous les chiffres du chapitre 4 y sont, avec leur interprétation.
 
@@ -26,7 +28,9 @@ Ce dossier contient l'intégralité du travail de la phase 3 : collecte, code, t
 
 ## Le résultat en une phrase
 
-Aucun des huit modèles testés ne bat significativement une simple marche aléatoire : cinq lui sont indistinguables, trois lui sont inférieurs. La persistance de la série concentre près de 70 % de l'information prédictive. L'apport neuf du travail est ailleurs, la zone franc, à change fixe, a un crédit bancaire environ sept fois plus prévisible que les économies à change flottant.
+Aucun des huit modèles testés ne bat significativement une simple marche aléatoire, sur aucun des deux périmètres, ni en prévision conditionnelle ni en prévision ex ante. La persistance de la série concentre près de 70 % de l'information prédictive. L'apport neuf du travail est méthodologique : les déterminants du crédit diffèrent nettement d'un régime de change à l'autre, et les méthodes à base d'arbres échouent hors du domaine couvert par leur échantillon d'apprentissage.
+
+> **Révision du 19 août 2026.** Un audit a invalidé la conclusion précédente sur le régime de change, corrigé le périmètre des tests de significativité et documenté le caractère conditionnel du protocole. Voir la section 12 de la synthèse.
 
 ---
 
@@ -36,7 +40,8 @@ Aucun des huit modèles testés ne bat significativement une simple marche aléa
 UEMOA_Phase3_1990_2024/
 +-- README.md                        ce fichier
 +-- requirements.txt                 versions figées
-+-- pytest.ini
++-- pyproject.toml                   black, ruff, pytest, coverage
++-- CHANGELOG.md
 |
 +-- resultats/
 |   +-- SYNTHESE_RESULTATS.md         tous les résultats commentés
@@ -49,19 +54,28 @@ UEMOA_Phase3_1990_2024/
 |   +-- collect_phase3.py            collecte World Bank / FMI / WGI / taux directeurs
 |
 +-- src/                             module partagé, cœur du travail
-|   +-- data.py                      panels, pays, retards, découpes
+|   +-- config.py                    toutes les constantes du projet
+|   +-- data.py                      panels, pays, régimes, retards, découpes
 |   +-- validation.py                métriques, origine glissante, Diebold-Mariano, bootstrap
-|   +-- models.py                    les 9 modèles derrière une interface unique
+|   +-- tests_stats.py               racine unitaire, dépendance transversale, Chow
+|   +-- models/                      les 9 modèles derrière une interface unique
 |   +-- simulation.py                Monte-Carlo, biais de Nickell
+|   +-- run_pipeline.py              orchestrateur, quatre étapes isolées
 |
-+-- tests/                           74 tests
++-- tests/                           134 tests
 |   +-- test_data.py
 |   +-- test_validation.py
 |   +-- test_models.py
+|   +-- test_tests_stats.py
 |   +-- test_simulation.py
+|   +-- test_collecte.py
+|   +-- test_pipeline.py
 |   +-- test_panels_reels.py         vérifications sur les panels produits
 |
-+-- notebooks/                       7 notebooks, tous exécutés
++-- tools/
+|   +-- generer_notebooks.py         source des carnets, à modifier avant eux
+|
++-- notebooks/                       8 notebooks, tous exécutés
 |   +-- 01_exploration.ipynb
 |   +-- 02_tests_statistiques.ipynb
 |   +-- 03_modeles_econometriques.ipynb
@@ -69,6 +83,7 @@ UEMOA_Phase3_1990_2024/
 |   +-- 05_comparaison_finale.ipynb
 |   +-- 06_dashboard.ipynb
 |   +-- 07_simulation_monte_carlo.ipynb
+|   +-- 08_projection_benin.ipynb
 |
 +-- data/
 |   +-- panel_afrique_1990_2024.csv/.xlsx    735 obs × 40 colonnes
@@ -94,11 +109,19 @@ Tout est dans `figures/memoire/`.
 |---|---|
 | `tableau_comparatif_benin.csv` | Les 9 modèles sur le même périmètre, **le tableau à citer** |
 | `tableau_comparatif_uemoa.csv` | Les 7 modèles couvrant les 8 pays |
-| `diebold_mariano_vs_naive.csv` | Tests de significativité contre la marche aléatoire |
-| `tableau_comparatif.tex` | Version LaTeX prête à insérer |
+| `diebold_mariano_benin.csv` | Tests de significativité, périmètre Bénin |
+| `diebold_mariano_uemoa.csv` | Tests de significativité, périmètre UEMOA, empilés et agrégés |
+| `comparaison_protocoles.csv` | Prévision conditionnelle contre prévision ex ante |
+| `plafond_extrapolation.csv` | Prévision maximale de chaque modèle contre maximum observé |
+| `mape_par_regime.csv` | Erreur relative par régime de change |
+| `rmse_par_pays.csv` | Détail par pays, pour repérer un groupe porté par un seul cas |
+| `volatilite_par_regime.csv` | Niveau, dispersion et volatilité des variations |
+| `tableau_comparatif.tex` | Version LaTeX, périmètre Bénin |
+| `tableau_comparatif_uemoa.tex` | Version LaTeX, périmètre UEMOA |
 | `recap_chapitre4.csv` | Chiffres clés à citer dans le texte |
 | `biais_nickell.csv` | Biais des estimateurs selon T |
-| `shap_par_regime.csv` | Importance des variables par régime de change |
+| `shap_par_regime.csv` | Importance des variables, un modèle estimé par régime |
+| `shap_par_regime_modele_global.csv` | Même décomposition par un modèle global, pour comparaison |
 | `rmse_par_regime.csv` | Performances par régime de change |
 | `synthese_tests_statistiques.csv` | Récapitulatif des tests |
 
@@ -111,6 +134,7 @@ Tout est dans `figures/memoire/`.
 | `fig_performances_test.png` | RMSE, MAPE, MASE côte à côte |
 | `dashboard_tous_modeles.png` | Les 21 pays, 1990-2024 |
 | `biais_nickell.png` | Biais selon la longueur du panel |
+| `projection_benin_2025_2026.png` | Projections indicatives, carnet 08 |
 
 ---
 
@@ -125,8 +149,11 @@ source .venv/bin/activate
 # 1. Collecte (~15 min ; relit le cache de data/raw/phase3/ si présent)
 python collects/collect_phase3.py
 
-# 2. Vérification du module partagé, doit afficher 74 passed
+# 2. Vérification du module partagé, doit afficher 134 passed
 pytest
+
+# 2 bis. Régénération des carnets depuis leur source
+python tools/generer_notebooks.py
 
 # 3. Exécution des notebooks, dans l'ordre
 for nb in notebooks/0*.ipynb; do
@@ -145,11 +172,11 @@ done
 
 Le principe : **les notebooks ne contiennent aucune logique d'estimation.** Tout vit dans `src/`, et les notebooks n'appellent que ces fonctions. C'est ce qui garantit que les neuf modèles sont évalués sur exactement les mêmes découpes, sans quoi le tableau comparatif n'aurait aucune validité.
 
-**`src/models.py`** expose une interface unique :
+**`src/models/`** expose une interface unique :
 
 ```python
-modele.fit(train_dataframe)     # -> self
-modele.predict(test_dataframe)  # -> np.ndarray, une valeur par ligne
+modele.fit(train_dataframe)     # retourne self
+modele.predict(test_dataframe)  # retourne un np.ndarray, une valeur par ligne
 ```
 
 Les neuf modèles la respectent, qu'ils viennent de statsmodels, linearmodels, scikit-learn, xgboost ou lightgbm. Les modèles estimés sur un seul pays (ARIMA, ARDL) renvoient `NaN` pour les autres pays ; les métriques écartent ces positions.
@@ -158,7 +185,7 @@ Les neuf modèles la respectent, qu'ils viennent de statsmodels, linearmodels, s
 
 ```python
 previsions = evaluer_en_origine_glissante(modele, panel)
-# -> DataFrame : iso3, annee, reel, prevu, modele
+# retourne un DataFrame : iso3, annee, reel, prevu, modele
 ```
 
 Ajouter un dixième modèle ne demande donc de toucher ni au protocole, ni aux notebooks de comparaison.
@@ -197,7 +224,7 @@ La ligne retenue : **on génère des données pour tester une méthode, jamais p
 
 ## Limites
 
-Six limites sont à énoncer dans le mémoire. Elles sont détaillées en **section 10 de [`resultats/SYNTHESE_RESULTATS.md`](resultats/SYNTHESE_RESULTATS.md)**. Les deux plus importantes :
+Huit limites sont à énoncer dans le mémoire. Elles sont détaillées en **section 13 de [`resultats/SYNTHESE_RESULTATS.md`](resultats/SYNTHESE_RESULTATS.md)**. Les deux plus importantes :
 
 - **Les séries de taux directeurs BCEAO avant 2000 et l'ensemble de la série BEAC sont saisies à la main** depuis les rapports des banques centrales, faute d'API. À recouper avec les rapports officiels avant publication et à citer en annexe. Ne pas les présenter comme issues d'une source automatisée.
 - **Les indicateurs de gouvernance WGI ne couvrent que les 8 pays UEMOA sur 2000-2024**, l'API Banque mondiale étant injoignable au moment de la collecte. Les 13 pays comparateurs n'en ont pas.
@@ -206,6 +233,12 @@ Six limites sont à énoncer dans le mémoire. Elles sont détaillées en **sect
 
 ## Étape suivante
 
-Correction du document du mémoire. Tous les chiffres de la version actuelle du chapitre 4 sont périmés : ils portaient sur 2000-2024, 200 observations et 4 modèles, sans test de significativité. Les remplacer par ceux de `figures/memoire/recap_chapitre4.csv` et de la synthèse.
+Correction du document du mémoire. Deux niveaux de reprise.
 
-Le titre passe de « (2000-2024) » à « **(1990-2024)** ».
+**Les chiffres.** La version du chapitre 4 antérieure à la phase 3 portait sur 2000-2024, 200 observations et 4 modèles, sans test de significativité. Les remplacer par ceux de `figures/memoire/recap_chapitre4.csv` et de la synthèse. Le titre passe de « (2000-2024) » à « **(1990-2024)** ».
+
+**Les passages à retirer.** La version du chapitre 4 générée le 29 juillet 2026 contient trois affirmations que cette révision invalide :
+
+1. Section VII et tableau 4.13, le crédit « sept fois plus prévisible » en zone franc. Artefact du classement du Cap-Vert, à supprimer ou à remplacer par la section 11 de la synthèse.
+2. Tableau 4.9 et le commentaire qui l'accompagne, la « remarquable stabilité » des déterminants entre régimes. Artefact d'un modèle global appliqué à trois sous-échantillons.
+3. Tableau 4.11, dont les p-valeurs portaient sur 120 observations quand le tableau 4.10 qui le précède en portait 15. Utiliser `diebold_mariano_benin.csv`.

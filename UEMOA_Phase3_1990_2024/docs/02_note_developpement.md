@@ -93,7 +93,7 @@ Aucune version corrigée n'existe. Rétrograder NumPy casserait Pandas 3.0.
 
 C'est le prédécesseur direct du GMM en différences et il corrige le biais par la même logique. Implémentation en une vingtaine de lignes avec `linearmodels.IV2SLS`.
 
-**Validation :** sur un processus simulé de paramètres connus (ρ = 0,600 ; β = 0,500), l'estimateur restitue ρ = 0,596 et β = 0,513.
+**Validation :** sur un processus simulé de paramètre connu (ρ = 0,600), l'estimateur restitue ρ = 0,620 en moyenne sur 200 réplications, avec un écart-type de 0,147. Une réplication isolée ne prouverait rien : c'est la moyenne qui est contrôlée, par le test `test_anderson_hsiao_restitue_le_rho_en_moyenne`.
 
 ### 4.2 Reconstruction manuelle de la prévision ARDL
 

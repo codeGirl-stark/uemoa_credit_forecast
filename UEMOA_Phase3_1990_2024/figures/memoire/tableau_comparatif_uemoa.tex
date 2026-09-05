@@ -1,0 +1,17 @@
+\begin{table}
+\caption{Comparaison des modeles en origine glissante, perimetre UEMOA, huit pays, 2010-2024. La p-valeur est celle du test de Diebold-Mariano agrege par annee, robuste a la dependance transversale.}
+\label{tab:comparaison_uemoa}
+\begin{tabular}{lrrrrrrrrlr}
+\toprule
+Modele & RMSE & RMSE\_IC\_bas & RMSE\_IC\_haut & MAE & R2 & MAPE & MASE & p\_agrege & Verdict & N \\
+\midrule
+Marche aleatoire & 1.623 & 1.315 & 1.950 & 1.173 & 0.944 & 7.091 & 0.823 & NaN & NaN & 120 \\
+Anderson-Hsiao IV & 1.655 & 1.394 & 1.947 & 1.223 & 0.942 & 7.447 & 0.858 & 0.822 & non distinguable & 120 \\
+Panel FE & 1.682 & 1.249 & 2.131 & 1.229 & 0.940 & 7.524 & 0.862 & 0.665 & non distinguable & 120 \\
+Random Forest & 1.836 & 1.464 & 2.210 & 1.358 & 0.928 & 7.994 & 0.952 & 0.055 & non distinguable & 120 \\
+Elastic Net & 1.853 & 1.484 & 2.226 & 1.374 & 0.927 & 8.058 & 0.963 & 0.006 & battu par la naive & 120 \\
+LightGBM & 2.253 & 1.833 & 2.711 & 1.749 & 0.892 & 10.262 & 1.226 & 0.006 & battu par la naive & 120 \\
+XGBoost & 2.255 & 1.780 & 2.728 & 1.662 & 0.892 & 9.301 & 1.165 & 0.037 & battu par la naive & 120 \\
+\bottomrule
+\end{tabular}
+\end{table}

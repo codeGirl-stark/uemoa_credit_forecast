@@ -39,3 +39,4 @@ fbcf_pib_impute,100.0
 conso_menages_pib_impute,100.0
 ouverture_commerciale_impute,100.0
 inflation_ipc_impute,100.0
+regime_code,100.0

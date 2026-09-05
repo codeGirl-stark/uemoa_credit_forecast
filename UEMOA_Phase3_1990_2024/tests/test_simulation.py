@@ -54,3 +54,25 @@ def test_le_biais_des_effets_fixes_est_negatif_et_decroit_avec_T():
 def test_experience_nickell_refuse_zero_replication():
     with pytest.raises(ValueError):
         experience_nickell(N=8, longueurs=(20,), rho=0.6, n_rep=0, seed=42)
+
+
+def test_anderson_hsiao_restitue_le_rho_en_moyenne():
+    """Validation de l'estimateur sur un processus de parametre connu.
+
+    Le controle porte sur la moyenne d'un grand nombre de replications, et non
+    sur un tirage unique : l'ecart-type de l'estimateur depasse 0,14 sur ce
+    format de panel, si bien qu'une valeur isolee ne prouverait rien.
+    """
+    from src.simulation import _rho_anderson_hsiao, simuler_panel_dynamique
+
+    rho_vrai = 0.6
+    estimations = []
+    for k in range(200):
+        panel = simuler_panel_dynamique(N=20, T=35, rho=rho_vrai, beta=0.5, seed=42 + k)
+        estimations.append(_rho_anderson_hsiao(panel))
+    v = np.asarray(estimations, dtype=float)
+    v = v[np.isfinite(v)]
+    assert v.size >= 190
+    assert abs(v.mean() - rho_vrai) < 0.05
+    # L'imprecision individuelle est elle-meme un resultat a documenter.
+    assert v.std(ddof=1) > 0.10

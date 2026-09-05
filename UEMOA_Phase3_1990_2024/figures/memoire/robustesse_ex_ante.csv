@@ -1,0 +1,17 @@
+Modele,Protocole,RMSE,DM,p_value,N
+Panel FE,conditionnelle,1.682,0.433,0.666,120
+Panel FE,ex ante,1.767,2.471,0.0149,120
+Anderson-Hsiao IV,conditionnelle,1.655,0.304,0.7619,120
+Anderson-Hsiao IV,ex ante,2.094,3.936,0.0001,120
+ARDL,conditionnelle,1.563,3.045,0.0087,15
+ARDL,ex ante,1.148,1.145,0.2715,15
+ARIMA,conditionnelle,1.089,1.499,0.156,15
+ARIMA,ex ante,1.089,1.499,0.156,15
+Elastic Net,conditionnelle,1.853,3.145,0.0021,120
+Elastic Net,ex ante,1.734,1.494,0.1379,120
+Random Forest,conditionnelle,1.836,1.909,0.0586,120
+Random Forest,ex ante,1.92,2.498,0.0139,120
+XGBoost,conditionnelle,2.255,3.027,0.003,120
+XGBoost,ex ante,2.105,3.148,0.0021,120
+LightGBM,conditionnelle,2.253,3.367,0.001,120
+LightGBM,ex ante,2.3,4.526,0.0,120

@@ -1,0 +1,7 @@
+iso3,regime,n_avant,n_apres,F,p_value,rupture
+CPV,ancrage fixe,4,31,9.186,0.0007,True
+GHA,flottant,4,31,3.437,0.0449,True
+GIN,flottant,4,31,3.198,0.0546,False
+GMB,flottant,4,29,2.473,0.1019,False
+NGA,flottant,4,30,0.479,0.6238,False
+SLE,flottant,4,31,3.616,0.0388,True
